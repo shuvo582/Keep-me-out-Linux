@@ -51,9 +51,15 @@ jobs:
           sudo apt-get install --no-install-recommends -y lintian
           lintian --no-tag-display-limit ../keepmeout_*.deb || true
 
+      - name: Collect the package
+        # dpkg-buildpackage writes the package next to the checkout, which
+        # upload-artifact cannot reference with "..". Bring it into the
+        # working directory instead.
+        run: cp ../keepmeout_*.deb .
+
       - name: Upload the package
         uses: actions/upload-artifact@v4
         with:
           name: keepmeout-deb
-          path: ../keepmeout_*.deb
+          path: keepmeout_*.deb
           if-no-files-found: error
