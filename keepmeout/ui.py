@@ -30,6 +30,12 @@ DAEMON_BINARY = "keepmeoutd"
 #: Presets offered in the UI, matching :data:`state_module.DURATION_PRESETS`.
 PRESETS = state_module.DURATION_PRESETS
 
+#: Range of the custom timer spin button, in whole minutes. One minute matches
+#: :data:`state_module.MIN_DURATION_SECONDS`; 240 minutes matches
+#: :data:`state_module.MAX_DURATION_SECONDS`.
+CUSTOM_MIN_MINUTES = 1
+CUSTOM_MAX_MINUTES = state_module.MAX_DURATION_SECONDS // 60
+
 
 def run_privileged(arguments: list) -> subprocess.CompletedProcess:
     """Run the daemon's privileged entry point through Polkit.
@@ -89,13 +95,40 @@ class KeepMeOutWindow(Gtk.Window):
         self._status.set_line_wrap(True)
         box.pack_start(self._status, False, False, 6)
 
+        self._selection = Gtk.Label(label="No timer selected")
+        self._selection.set_line_wrap(True)
+        box.pack_start(self._selection, False, False, 0)
+
         grid = Gtk.Grid(column_spacing=8, row_spacing=4)
         box.pack_start(grid, False, False, 0)
 
+        # A hidden group leader holds the radio group so that no preset is
+        # checked on open. Visible buttons share its group and become mutually
+        # exclusive; clicking one fires ``toggled`` after our handler is wired.
+        self._group = Gtk.RadioButton.new_with_label(None, "")
+
         for index, (label, seconds) in enumerate(PRESETS):
-            button = Gtk.RadioButton.new_with_label(None, label)
+            button = Gtk.RadioButton.new_with_label_from_widget(self._group, label)
             button.connect("toggled", self._on_preset_toggled, seconds)
             grid.attach(button, 0, index, 1, 1)
+
+        custom_row = len(PRESETS)
+        self._custom_radio = Gtk.RadioButton.new_with_label_from_widget(
+            self._group, "Custom…"
+        )
+        self._custom_radio.connect("toggled", self._on_custom_toggled)
+        grid.attach(self._custom_radio, 0, custom_row, 1, 1)
+
+        self._custom_spin = Gtk.SpinButton.new_with_range(
+            CUSTOM_MIN_MINUTES, CUSTOM_MAX_MINUTES, 1
+        )
+        self._custom_spin.set_value(30)
+        self._custom_spin.set_sensitive(False)
+        self._custom_spin.connect("value-changed", self._on_custom_changed)
+        grid.attach(self._custom_spin, 1, custom_row, 1, 1)
+
+        custom_unit = Gtk.Label(label="minutes")
+        grid.attach(custom_unit, 2, custom_row, 1, 1)
 
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         box.pack_start(actions, False, False, 0)
@@ -111,7 +144,30 @@ class KeepMeOutWindow(Gtk.Window):
 
     def _on_preset_toggled(self, button: Gtk.RadioButton, seconds: int) -> None:
         if button.get_active():
+            self._custom_spin.set_sensitive(False)
             self._active_seconds = seconds
+            self._update_selection()
+
+    def _on_custom_toggled(self, button: Gtk.RadioButton) -> None:
+        if button.get_active():
+            self._custom_spin.set_sensitive(True)
+            self._active_seconds = self._custom_minutes() * 60
+            self._update_selection()
+
+    def _on_custom_changed(self, _spin: Gtk.SpinButton) -> None:
+        if self._custom_radio.get_active():
+            self._active_seconds = self._custom_minutes() * 60
+            self._update_selection()
+
+    def _custom_minutes(self) -> int:
+        return int(self._custom_spin.get_value_as_int())
+
+    def _update_selection(self) -> None:
+        if self._active_seconds is None:
+            self._selection.set_text("No timer selected")
+        else:
+            self._selection.set_text("Selected: %d minutes" % (self._active_seconds // 60))
+        self._refresh()
 
     def _on_start(self, _button: Gtk.Button) -> None:
         if self._active_seconds is None:
@@ -139,26 +195,29 @@ class KeepMeOutWindow(Gtk.Window):
 
         GLib.timeout_add(1000, tick)
 
+    def _update_start_sensitivity(self, armed: bool) -> None:
+        self._start_button.set_sensitive((not armed) and self._active_seconds is not None)
+
     def _refresh(self) -> None:
         current = state_module.read_state()
         if current is None:
             self._status.set_text("No timer armed")
-            self._start_button.set_sensitive(True)
             self._cancel_button.set_sensitive(False)
+            self._update_start_sensitivity(False)
             return
         remaining = current.remaining_seconds()
         if remaining <= 0:
             self._status.set_text("Timer finished")
-            self._start_button.set_sensitive(True)
             self._cancel_button.set_sensitive(False)
+            self._update_start_sensitivity(False)
             return
         minutes, seconds = divmod(remaining, 60)
         self._status.set_text(
             "Timer armed, %02d:%02d remaining. The machine shuts down again on "
             "every boot until it runs out." % (minutes, seconds)
         )
-        self._start_button.set_sensitive(False)
         self._cancel_button.set_sensitive(True)
+        self._update_start_sensitivity(True)
 
     def _show_error(self, message: str) -> None:
         dialog = Gtk.MessageDialog(

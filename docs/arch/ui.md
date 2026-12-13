@@ -1,7 +1,7 @@
 # GTK3 user interface
 
-Unprivileged window that picks a preset timer and shows the remaining time.
-All privileged work goes through Polkit.
+Unprivileged window that picks a preset or custom timer and shows the
+remaining time. All privileged work goes through Polkit.
 
 ## Files
 
@@ -16,13 +16,18 @@ All privileged work goes through Polkit.
 | `POLKIT_HELPER` | `ui.py:26` | `pkexec`. |
 | `DAEMON_BINARY` | `ui.py:28` | `keepmeoutd`, the privileged helper. |
 | `PRESETS` | `ui.py:31` | The three timers from `state.DURATION_PRESETS`. |
-| `run_privileged()` | `ui.py:34` | Runs the helper through `pkexec`. |
-| `KeepMeOutWindow` | `ui.py:53` | The main window. |
-| `_build()` | `ui.py:70` | Widgets: presets, status label, buttons. |
-| `_on_start()` | `ui.py:116` | Arms the timer through `pkexec`. |
-| `_on_cancel()` | `ui.py:126` | Cancels the timer through `pkexec`. |
-| `_refresh()` | `ui.py:142` | Reads the state and updates the countdown. |
-| `main()` | `ui.py:175` | Starts `Gtk.main()`. |
+| `CUSTOM_MIN_MINUTES` / `CUSTOM_MAX_MINUTES` | `ui.py:36` | Custom timer range (1–240 minutes). |
+| `run_privileged()` | `ui.py:40` | Runs the helper through `pkexec`. |
+| `KeepMeOutWindow` | `ui.py:59` | The main window. |
+| `_build()` | `ui.py:76` | Widgets: presets, custom spin button, selection/status labels, buttons. |
+| `_on_preset_toggled()` | `ui.py:145` | Selects a preset and updates the spin button. |
+| `_on_custom_toggled()` | `ui.py:151` | Selects the custom timer and enables its spin button. |
+| `_on_custom_changed()` | `ui.py:157` | Re-reads the custom minutes while it is selected. |
+| `_update_selection()` | `ui.py:165` | Shows the current selection and refreshes the Start button. |
+| `_on_start()` | `ui.py:172` | Arms the timer through `pkexec`. |
+| `_on_cancel()` | `ui.py:182` | Cancels the timer through `pkexec`. |
+| `_refresh()` | `ui.py:201` | Reads the state and updates the countdown. |
+| `main()` | `ui.py:234` | Starts `Gtk.main()`. |
 
 ## Privileged operations
 
