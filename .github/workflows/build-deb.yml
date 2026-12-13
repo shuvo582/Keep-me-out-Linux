@@ -1,0 +1,59 @@
+name: build-deb
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build .deb package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            debhelper \
+            build-essential
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run the unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Build the package
+        run: dpkg-buildpackage -us -uc -b
+
+      - name: Show the package metadata
+        run: |
+          dpkg-deb --info ../keepmeout_*.deb
+          dpkg-deb --contents ../keepmeout_*.deb
+
+      - name: Check the package with lintian
+        run: |
+          sudo apt-get install --no-install-recommends -y lintian
+          lintian --no-tag-display-limit ../keepmeout_*.deb || true
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: keepmeout-deb
+          path: ../keepmeout_*.deb
+          if-no-files-found: error

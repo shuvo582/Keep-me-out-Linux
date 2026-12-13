@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Keep Me Out
+Comment=Shut the machine down and keep it off until a timer expires
+Exec=keepmeout-ui
+Icon=system-shutdown
+Terminal=false
+Categories=System;Utility;
+Keywords=shutdown;timer;focus;offline;

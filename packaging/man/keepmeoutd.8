@@ -1,0 +1,63 @@
+.TH KEEPMEOUTD 8 "2026-12-13" "keepmeout 0.1.0" "System Administration"
+.SH NAME
+keepmeoutd \- shut the machine down and keep it off until a timer expires
+.SH SYNOPSIS
+.B keepmeoutd
+.RI [ OPTIONS ]
+.SH DESCRIPTION
+.B keepmeoutd
+is the daemon of Keep Me Out. It starts before any user session and watches
+the timer state on disk. When a timer is armed the machine is powered off
+immediately, and it is powered off again on every boot until the timer runs
+out. When the timer expires the state is cleared and the machine boots
+normally again.
+.PP
+Without options the daemon runs forever, which is how the systemd unit runs
+it.
+.SH OPTIONS
+.TP
+.B \-\-arm \fISECONDS\fR
+Arm a timer of \fISECONDS\fR seconds and shut the machine down. The duration
+must be between 60 and 14400 seconds (4 hours). This is the privileged
+operation the graphical front end reaches through Polkit.
+.TP
+.B \-\-cancel
+Clear an armed timer.
+.TP
+.B \-\-once
+Check the state a single time and exit.
+.TP
+.B \-\-status
+Print the current timer state and exit.
+.TP
+.B \-\-dry\-run
+Report what would happen without powering the machine off. Accepted by every
+mode.
+.TP
+.BI \-\-state\-file " PATH"
+Use \fIPATH\fR as the state file instead of the default
+\fI/var/lib/keepmeout/state.json\fR.
+.TP
+.BI \-\-grace " SECONDS"
+Wait \fISECONDS\fR after boot before acting. The default is 5.
+.TP
+.B \-v, \-\-verbose
+Enable debug logging.
+.SH FILES
+.TP
+.I /var/lib/keepmeout/state.json
+The armed timer. Written atomically and re-read on every boot.
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+The power off could not be requested.
+.TP
+.B 2
+The requested duration is outside the allowed range.
+.SH SEE ALSO
+.BR systemctl (1),
+.BR pkexec (1),
+.BR polkit (8)

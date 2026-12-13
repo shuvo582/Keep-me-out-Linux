@@ -1,0 +1,15 @@
+# Debian build artifacts
+debian/keepmeout/
+debian/.debhelper/
+debian/files
+debian/*.debhelper.log
+debian/debhelper-build-stamp
+debian/*.substvars
+debian/*.deb
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/

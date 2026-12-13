@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<policyconfig>
+  <vendor>Keep Me Out</vendor>
+  <vendor_url>https://github.com/shuvo582/Keep-me-out-Linux</vendor_url>
+
+  <!--
+    The GTK front end runs unprivileged and reaches the helper through
+    pkexec. pkexec selects an action by matching the
+    org.freedesktop.policykit.exec.path annotation against the program it is
+    about to run and, when present, org.freedesktop.policykit.exec.argv1
+    against the first argument.
+
+    Each operation therefore needs its own action id: polkit registers
+    actions in a table keyed by the action id, so two actions sharing one id
+    would overwrite each other and only the last one would survive.
+  -->
+
+  <action id="org.keepmeout.arm">
+    <description>Arm the Keep Me Out shutdown timer</description>
+    <message>Authentication is required to arm the Keep Me Out shutdown timer</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/keepmeoutd</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">--arm</annotate>
+  </action>
+
+  <action id="org.keepmeout.cancel">
+    <description>Cancel the Keep Me Out shutdown timer</description>
+    <message>Authentication is required to cancel the Keep Me Out shutdown timer</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/keepmeoutd</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">--cancel</annotate>
+  </action>
+</policyconfig>

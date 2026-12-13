@@ -1,0 +1,26 @@
+Source: keepmeout
+Section: utils
+Priority: optional
+Maintainer: Shuvo <shuvo582@users.noreply.github.com>
+Build-Depends:
+ debhelper-compat (= 13),
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+
+Package: keepmeout
+Architecture: all
+Depends:
+ ${misc:Depends},
+ python3 (>= 3.9),
+ python3-gi,
+ gir1.2-gtk-3.0,
+ policykit-1,
+Recommends: dbus-x11, policykit-1-agent, gnome-shell | kde-plasma-workspace | xfce4-session
+Description: shut the machine down and keep it off until a timer expires
+ Keep Me Out shuts the machine down as soon as a timer is armed and shuts it
+ down again on every boot while the timer is still running. When the timer
+ expires the machine boots normally again.
+ .
+ It provides a GTK3 window to pick a preset timer (20 minutes, 1 hour or
+ 4 hours) and an early-boot daemon that enforces the shutdown. Privileged
+ actions are authorized through Polkit.

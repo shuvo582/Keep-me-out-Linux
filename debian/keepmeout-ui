@@ -1,0 +1,12 @@
+#!/usr/bin/python3
+"""Entry point for the Keep Me Out GTK front end.
+
+Installed as /usr/bin/keepmeout-ui.
+"""
+
+import sys
+
+from keepmeout.ui import main
+
+if __name__ == "__main__":
+    sys.exit(main())

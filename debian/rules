@@ -1,0 +1,48 @@
+#!/usr/bin/make -f
+# Build the Keep Me Out Debian package.
+#
+# The package is pure Python, so the module tree and the two entry point
+# scripts are installed directly instead of pulling in a Python build
+# system. packaging/ holds the single copy of every shipped file.
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@
+
+override_dh_auto_install:
+	dh_auto_install
+	# The Python module.
+	install -d debian/keepmeout/usr/lib/python3/dist-packages/keepmeout
+	install -m 0644 keepmeout/*.py debian/keepmeout/usr/lib/python3/dist-packages/keepmeout/
+	# The entry points.
+	install -d debian/keepmeout/usr/bin
+	install -m 0755 debian/keepmeoutd debian/keepmeout/usr/bin/keepmeoutd
+	install -m 0755 debian/keepmeout-ui debian/keepmeout/usr/bin/keepmeout-ui
+	# The systemd unit. dh_installsystemd picks it up from the package
+	# directory and generates the enable and start hooks.
+	install -d debian/keepmeout/usr/lib/systemd/system
+	install -m 0644 packaging/systemd/keepmeoutd.service debian/keepmeout/usr/lib/systemd/system/keepmeoutd.service
+	# The Polkit policy.
+	install -d debian/keepmeout/usr/share/polkit-1/actions
+	install -m 0644 packaging/polkit/org.keepmeout.policy debian/keepmeout/usr/share/polkit-1/actions/org.keepmeout.policy
+	# The desktop entry.
+	install -d debian/keepmeout/usr/share/applications
+	install -m 0644 packaging/desktop/keepmeout-ui.desktop debian/keepmeout/usr/share/applications/keepmeout-ui.desktop
+	# The manual page.
+	install -d debian/keepmeout/usr/share/man/man8
+	install -m 0644 packaging/man/keepmeoutd.8 debian/keepmeout/usr/share/man/man8/keepmeoutd.8
+
+override_dh_installsystemd:
+	# Start and enable the daemon on install so the shutdown is enforced
+	# from the first boot after the package is installed.
+	dh_installsystemd --name=keepmeoutd
+
+override_dh_dwz:
+	# There are no compiled objects, the Debian debug symbols pass has
+	# nothing to do.
+	dh_dwz
+
+override_dh_strip:
+	# There are no compiled objects, nothing to strip.
+	dh_strip

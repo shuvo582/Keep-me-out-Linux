@@ -1,0 +1,13 @@
+#!/usr/bin/python3
+"""Entry point for the Keep Me Out daemon.
+
+Installed as /usr/bin/keepmeoutd. It is also the program the GTK front end
+runs through pkexec, so Polkit authorizes it by path.
+"""
+
+import sys
+
+from keepmeout.daemon import main
+
+if __name__ == "__main__":
+    sys.exit(main())

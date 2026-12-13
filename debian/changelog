@@ -1,0 +1,6 @@
+keepmeout (0.1.0) unstable; urgency=medium
+
+  * Initial release: state manager, early-boot daemon, GTK3 UI and Polkit
+    integration.
+
+ -- Shuvo <shuvo582@users.noreply.github.com>  Sun, 13 Dec 2026 18:30:00 +0000
