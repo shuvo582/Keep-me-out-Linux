@@ -1,0 +1,13 @@
+#!/usr/bin/python3
+"""Entry point for the Keep Me Out full-screen lock UI.
+
+Installed as /usr/bin/keepmeout-lock-ui and run by cage from the
+keepmeout-lock-ui.service unit.
+"""
+
+import sys
+
+from keepmeout.lock_ui import main
+
+if __name__ == "__main__":
+    sys.exit(main())

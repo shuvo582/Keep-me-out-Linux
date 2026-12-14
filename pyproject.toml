@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "keepmeout"
-version = "0.1.0"
-description = "Shut the machine down and keep it off until a timer expires"
+version = "0.2.0"
+description = "Shut the machine down or lock it until a timer expires"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "GPL-3.0-or-later" }
@@ -17,6 +17,7 @@ gui = ["PyGObject>=3.30"]
 [project.scripts]
 keepmeoutd = "keepmeout.daemon:main"
 keepmeout-ui = "keepmeout.ui:main"
+keepmeout-lock-ui = "keepmeout.lock_ui:main"
 
 [tool.setuptools]
 packages = ["keepmeout"]

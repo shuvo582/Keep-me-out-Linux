@@ -1,58 +1,60 @@
 # Daemon
 
-Root service that enforces the shutdown. It starts before any user session, so
-powering the machine on during an active timer shuts it down again as soon as
-the system is up.
+Root service that enforces the selected mode. It starts before any user
+session; in shutdown mode it powers the machine off, in lock mode it keeps the
+lock target active. Powering on during an active timer returns to the same
+mode.
 
 ## Files
 
 - `keepmeout/daemon.py` - the daemon and the privileged helper.
-- `packaging/systemd/keepmeoutd.service` - the unit, installed as
-  `/usr/lib/systemd/system/keepmeoutd.service`.
+- `packaging/systemd/keepmeoutd.service` - the main unit.
+- `packaging/systemd/keepmeout-lock.target` - the lock target.
 - `debian/keepmeoutd` - the entry point installed as `/usr/bin/keepmeoutd`.
 
 ## Key symbols
 
 | Symbol | Line | Role |
 | --- | --- | --- |
-| `POWER_OFF_COMMAND` | `daemon.py:34` | `systemctl poweroff`. |
-| `SERVICE_NAME` | `daemon.py:36` | `keepmeoutd.service`. |
-| `BOOT_GRACE_SECONDS` | `daemon.py:38` | Wait after boot before acting. |
-| `POLL_INTERVAL_SECONDS` | `daemon.py:40` | Poll period while a timer runs. |
-| `POWER_OFF_RETRY_SECONDS` | `daemon.py:43` | Backoff between two attempts. |
-| `WAKE_SIGNAL` | `daemon.py:45` | `SIGUSR1` makes the daemon re-check now. |
-| `power_off()` | `daemon.py:58` | Runs `systemctl poweroff`, raises `PowerOffError`. |
-| `wake_daemon()` | `daemon.py:75` | `systemctl kill -s SIGUSR1`. |
-| `arm_timer()` | `daemon.py:89` | Writes the state, then wakes or powers off. |
-| `cancel_timer()` | `daemon.py:126` | Clears the state. |
-| `_shutdown_if_active()` | `daemon.py:136` | The shutdown decision, with backoff. |
-| `_expire_if_needed()` | `daemon.py:163` | Clears a timer whose deadline passed. |
-| `run_once()` | `daemon.py:176` | A single check, used by `--once`. |
-| `print_status()` | `daemon.py:190` | Human readable status. |
-| `run_forever()` | `daemon.py:210` | The main loop. |
-| `main()` | `daemon.py:316` | CLI entry point. |
+| `POWER_OFF_COMMAND` | `daemon.py:38` | `systemctl --check-inhibitors=no poweroff`. |
+| `LOCK_TARGET` | `daemon.py:42` | `keepmeout-lock.target`. |
+| `POWER_OFF_RETRY_SECONDS` | `daemon.py:53` | Backoff between power-off attempts. |
+| `power_off()` | `daemon.py:81` | Runs the power-off command with a timeout. |
+| `wake_daemon()` | `daemon.py:111` | `systemctl kill -s SIGUSR1`. |
+| `set_default_target()` | `daemon.py:159` | Persists the next boot target. |
+| `isolate_target()` | `daemon.py:177` | Switches the running target. |
+| `start_lock_target()` | `daemon.py:195` | Starts the lock target with `--no-block`. |
+| `restore_default_target()` | `daemon.py:283` | Restores the pre-lock target and retries on failure. |
+| `arm_timer()` | `daemon.py:303` | Writes the state and enforces the mode. |
+| `cancel_timer()` | `daemon.py:374` | Clears a shutdown timer; refuses an active lock. |
+| `_enforce_lock()` | `daemon.py:442` | Keeps the lock target active. |
+| `_expire_if_needed()` | `daemon.py:475` | Clears an expired timer and restores the target. |
+| `run_once()` | `daemon.py:495` | The early-boot gate used by `ExecStartPre`. |
+| `run_forever()` | `daemon.py:543` | The main loop. |
 
 ## Modes
 
 | Command | Role |
 | --- | --- |
-| `keepmeoutd` | The service. Runs forever. |
-| `keepmeoutd --once` | One check, then exit. |
-| `keepmeoutd --status` | Print the timer state. |
-| `keepmeoutd --arm SECONDS` | Arm a timer, then shut down. Privileged. |
-| `keepmeoutd --cancel` | Clear the timer. Privileged. |
-
-`--dry-run` is accepted by every mode and never powers the machine off.
+| `keepmeoutd` | The service; runs forever. |
+| `keepmeoutd --once` | Early-boot gate; enforces once and exits. |
+| `keepmeoutd --status` | Print mode and remaining time. |
+| `keepmeoutd --arm SECONDS --mode shutdown\|lock` | Arm and enforce. Privileged. |
+| `keepmeoutd --cancel` | Clear a shutdown timer; active locks refuse. |
 
 ## Boot behaviour
 
-`WantedBy=multi-user.target` plus `Before=getty.target graphical.target` starts
-the daemon before any login. After `BOOT_GRACE_SECONDS` it reads the state
-file: an armed timer triggers `systemctl poweroff`, an expired timer is
-cleared, and no timer leaves the machine alone.
+`keepmeoutd.service` has `ExecStartPre=/usr/bin/keepmeoutd --once` and is
+ordered `Before=getty.target graphical.target display-manager.service
+ssh.service sshd.service ssh.socket sshd.socket`. The gate runs before a login path can open. The unit also has
+`StartLimitIntervalSec=0`, so a crash loop cannot leave the machine
+unprotected.
 
-## Authorization
+## Shutdown inhibitors
 
-The daemon runs as root and `systemctl poweroff` from a privileged client is
-not subject to a Polkit prompt. The privileged helper is only reachable by
-users who pass Polkit, which is checked by `pkexec` before the binary runs.
+`systemctl poweroff` checks inhibitor locks by default, and an active or
+inactive local user may create a block inhibitor without authentication.
+`POWER_OFF_COMMAND` therefore passes `--check-inhibitors=no`; the call also has
+a timeout so a stuck systemctl cannot block the daemon.
+
+`--dry-run` is read-only; `--state-file` needs `KEEPMEOUT_ALLOW_STATE_FILE=1`.

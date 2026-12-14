@@ -1,0 +1,9 @@
+# PAM stack for the Keep Me Out lock screen.
+#
+# The lock screen runs as the unprivileged "keepmeout" system user. It only
+# needs a logind session so the kiosk compositor can take the seat; no
+# password is accepted and no shell is started.
+auth required pam_permit.so
+account required pam_permit.so
+session optional pam_loginuid.so
+session required pam_systemd.so

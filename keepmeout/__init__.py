@@ -1,3 +1,3 @@
-"""Keep Me Out - shut the machine down and keep it off until a timer expires."""
+"""Keep Me Out - shut down or lock the machine until a timer expires."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

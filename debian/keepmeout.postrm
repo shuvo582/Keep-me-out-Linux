@@ -1,0 +1,29 @@
+#!/bin/sh
+# Remove the lock screen account on purge.
+set -e
+
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    # Do not leave the next boot pointing at a target that is about to be
+    # removed. This also makes package removal an explicit admin decision
+    # rather than a broken boot.
+    if command -v systemctl >/dev/null 2>&1; then
+        current_target="$(systemctl get-default 2>/dev/null || true)"
+        if [ "$current_target" = "keepmeout-lock.target" ]; then
+            systemctl stop keepmeout-lock.target 2>/dev/null || true
+            systemctl set-default graphical.target 2>/dev/null || true
+        fi
+    fi
+fi
+
+if [ "$1" = "purge" ]; then
+    if getent passwd keepmeout >/dev/null; then
+        deluser --system keepmeout || true
+    fi
+    if getent group keepmeout >/dev/null; then
+        delgroup --system keepmeout || true
+    fi
+fi
+
+#DEBHELPER#
+
+exit 0

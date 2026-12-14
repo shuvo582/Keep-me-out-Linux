@@ -1,45 +1,58 @@
-.TH KEEPMEOUTD 8 "2026-12-13" "keepmeout 0.1.0" "System Administration"
+.TH KEEPMEOUTD 8 "2026-12-14" "keepmeout 0.2.0" "System Administration"
 .SH NAME
-keepmeoutd \- shut the machine down and keep it off until a timer expires
+keepmeoutd \- shut down or lock the machine until a timer expires
 .SH SYNOPSIS
 .B keepmeoutd
 .RI [ OPTIONS ]
 .SH DESCRIPTION
 .B keepmeoutd
 is the daemon of Keep Me Out. It starts before any user session and watches
-the timer state on disk. When a timer is armed the machine is powered off
-immediately, and it is powered off again on every boot until the timer runs
-out. When the timer expires the state is cleared and the machine boots
-normally again.
+the timer state on disk. In shutdown mode the machine is powered off
+immediately and again on every boot until the timer runs out. In lock mode
+the machine switches to
+.BR keepmeout-lock.target ,
+a full-screen lock screen with no getty, display manager, SSH or user
+session, and boots back into it until the timer runs out. When the timer
+expires the state is cleared, the normal boot target is restored and the
+machine becomes usable again.
 .PP
 Without options the daemon runs forever, which is how the systemd unit runs
 it.
 .SH OPTIONS
 .TP
 .B \-\-arm \fISECONDS\fR
-Arm a timer of \fISECONDS\fR seconds and shut the machine down. The duration
-must be between 60 and 14400 seconds (4 hours). This is the privileged
-operation the graphical front end reaches through Polkit.
+Arm a timer of \fISECONDS\fR seconds. The duration must be between 60 and
+14400 seconds (4 hours). This is the privileged operation the graphical
+front end reaches through Polkit.
+.TP
+.BI \-\-mode " MODE"
+What to enforce while the timer is armed: \fBshutdown\fR (the default) or
+\fBlock\fR.
 .TP
 .B \-\-cancel
-Clear an armed timer.
+Clear an armed shutdown timer. An active lock timer cannot be cancelled; only
+its deadline unlocks the device.
 .TP
 .B \-\-once
-Check the state a single time and exit.
+Check the state a single time and exit. The service uses this as its
+early-boot gate.
 .TP
 .B \-\-status
 Print the current timer state and exit.
 .TP
 .B \-\-dry\-run
-Report what would happen without powering the machine off. Accepted by every
-mode.
+Report what would happen without writing the state or changing the running
+system. Accepted by every mode.
 .TP
 .BI \-\-state\-file " PATH"
 Use \fIPATH\fR as the state file instead of the default
-\fI/var/lib/keepmeout/state.json\fR.
+\fI/var/lib/keepmeout/state.json\fR. This is for development only and is
+refused unless the \fBKEEPMEOUT_ALLOW_STATE_FILE=1\fR environment variable is
+set. Polkit clears the environment, so the privileged helper cannot use it.
 .TP
 .BI \-\-grace " SECONDS"
-Wait \fISECONDS\fR after boot before acting. The default is 5.
+Wait \fISECONDS\fR after boot before starting the polling loop. The early
+boot gate runs before this wait. The default is 5.
 .TP
 .B \-v, \-\-verbose
 Enable debug logging.
@@ -47,16 +60,26 @@ Enable debug logging.
 .TP
 .I /var/lib/keepmeout/state.json
 The armed timer. Written atomically and re-read on every boot.
+.TP
+.I /var/lib/keepmeout/previous-target
+The systemd target that was active before a lock timer was armed, restored
+when the timer expires.
 .SH EXIT STATUS
 .TP
 .B 0
 Success.
 .TP
 .B 1
-The power off could not be requested.
+The power off or the lock target could not be started.
 .TP
 .B 2
-The requested duration is outside the allowed range.
+The requested duration or mode is invalid.
+.TP
+.B 3
+The timer could not be cancelled because the device is locked.
+.TP
+.B 4
+A timer is already active; it must not be replaced.
 .SH SEE ALSO
 .BR systemctl (1),
 .BR pkexec (1),

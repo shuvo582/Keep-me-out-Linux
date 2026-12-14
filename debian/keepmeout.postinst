@@ -1,0 +1,15 @@
+#!/bin/sh
+# Create the unprivileged account that runs the lock screen.
+set -e
+
+if ! getent group keepmeout >/dev/null; then
+    addgroup --system keepmeout
+fi
+if ! getent passwd keepmeout >/dev/null; then
+    adduser --system --ingroup keepmeout --home /nonexistent \
+        --no-create-home --shell /usr/sbin/nologin keepmeout
+fi
+
+#DEBHELPER#
+
+exit 0

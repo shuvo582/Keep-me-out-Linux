@@ -1,7 +1,7 @@
 # State manager
 
 Single source of truth for an armed timer. The timer must survive a power
-cycle, so the state is stored on disk with an absolute deadline.
+cycle, so the state is stored on disk with an absolute deadline and a mode.
 
 ## Files
 
@@ -12,38 +12,42 @@ cycle, so the state is stored on disk with an absolute deadline.
 
 | Symbol | Line | Role |
 | --- | --- | --- |
-| `MAX_DURATION_SECONDS` | `state.py:27` | Hard cap, 14400 (4 hours). |
+| `STATE_VERSION` | `state.py:22` | Current schema version, 2. |
 | `MIN_DURATION_SECONDS` | `state.py:25` | Shortest allowed timer, 60. |
-| `STATE_DIR_ENV` | `state.py:31` | `KEEPMEOUT_STATE_DIR` overrides the directory. |
-| `state_dir()` | `state.py:41` | Resolves the state directory. |
-| `state_path()` | `state.py:46` | Resolves the state file path. |
-| `validate_duration()` | `state.py:51` | Raises `ValueError` outside 60..14400. |
-| `TimerState` | `state.py:69` | Frozen dataclass: `started_at`, `duration`, `deadline`. |
-| `TimerState.remaining_seconds()` | `state.py:77` | Whole seconds left, never negative. |
-| `TimerState.is_expired()` | `state.py:82` | Deadline reached. |
-| `TimerState.from_dict()` | `state.py:94` | Rebuilds and re-validates a state. |
-| `create_state()` | `state.py:112` | Builds an armed timer. |
-| `read_state()` | `state.py:125` | `None` when missing, corrupt or out of range. |
-| `write_state()` | `state.py:141` | Atomic write. |
-| `clear_state()` | `state.py:170` | Removes the state file. |
-| `_fsync_directory()` | `state.py:181` | Makes the rename durable. |
+| `MAX_DURATION_SECONDS` | `state.py:27` | Hard cap, 14400 (4 hours). |
+| `MODE_SHUTDOWN` / `MODE_LOCK` | `state.py:30` | Supported enforcement modes. |
+| `validate_duration()` | `state.py:58` | Raises `ValueError` outside 60..14400. |
+| `validate_mode()` | `state.py:75` | Raises `ValueError` for an unknown mode. |
+| `TimerState` | `state.py:85` | Frozen dataclass: timestamps, mode, duration. |
+| `TimerState.remaining_seconds()` | `state.py:94` | Whole seconds left, never negative. |
+| `TimerState.from_dict()` | `state.py:112` | Rebuilds and re-validates a state. |
+| `create_state()` | `state.py:139` | Builds an armed timer in a mode. |
+| `read_state()` | `state.py:157` | `None` when missing, corrupt or out of range. |
+| `write_state()` | `state.py:173` | Atomic write, version 2. |
+| `clear_state()` | `state.py:202` | Removes the state file. |
+
+## Schema
+
+Version 1 states have no `mode` and are read as `shutdown`. Version 2 stores
+`version`, `started_at`, `duration`, `deadline` and `mode`.
+
+## Validation
+
+`from_dict()` rejects a state when:
+
+- `duration` is outside 60..14400;
+- the timestamps are not finite or the deadline precedes the start;
+- `deadline - started_at` does not match `duration` within one second;
+- the interval exceeds the four-hour cap;
+- `mode` is not `shutdown` or `lock`.
+
+This stops a hand-edited deadline from producing a timer interval longer than
+the cap.
+`read_state()` treats any rejected state as "no timer" (fail-open); see the
+lock documentation for the recovery path.
 
 ## Durability
 
 `write_state()` writes to a temporary file in the same directory, `fsync`s it,
 renames it over the target and then `fsync`s the directory. A power loss can
 therefore never leave a half written file behind.
-
-## The 14400 second cap
-
-The cap is enforced twice:
-
-1. `validate_duration()` refuses anything outside 60..14400, so the UI and the
-   CLI can never arm a longer timer.
-2. `TimerState.from_dict()` re-validates on read, so a hand edited state file
-   is treated as "no timer" instead of being obeyed.
-
-## Providers and state
-
-- Provider: the JSON file on disk. There is no other state store.
-- The deadline is an absolute timestamp, so a reboot does not restart the timer.

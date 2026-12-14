@@ -1,0 +1,23 @@
+[Unit]
+Description=Keep Me Out full-screen lock screen
+Documentation=man:keepmeoutd(8)
+Requires=keepmeout-lock-enforce.service
+After=keepmeout-lock-enforce.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=keepmeout
+PAMName=keepmeout-lock
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+Environment=XDG_RUNTIME_DIR=/run/user/%U
+Environment=GSETTINGS_BACKEND=memory
+Environment=NO_AT_BRIDGE=1
+ExecStart=/usr/bin/cage -- /usr/bin/keepmeout-lock-ui
+NoNewPrivileges=yes
+PrivateTmp=yes
+Restart=always
+RestartSec=2

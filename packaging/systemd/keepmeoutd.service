@@ -1,13 +1,20 @@
 [Unit]
-Description=Keep Me Out - forced shutdown timer daemon
+Description=Keep Me Out - shutdown and lock timer daemon
 Documentation=man:keepmeoutd(8)
 After=local-fs.target
-# Start before any login so the machine is powered off again as early as
-# possible when a timer is still armed.
-Before=getty.target graphical.target shutdown.target
+# Start before any login so the correct mode is enforced before a session
+# can be opened. display-manager.service and the ssh units are listed
+# explicitly because graphical.target only orders the target, not its
+# dependencies.
+Before=getty.target graphical.target display-manager.service ssh.service sshd.service ssh.socket sshd.socket shutdown.target
+# A crash loop must not leave the machine unprotected.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
+# Run the one-shot gate before the long-running loop so an armed timer is
+# enforced before getty, the display manager or sshd can start.
+ExecStartPre=/usr/bin/keepmeoutd --once
 ExecStart=/usr/bin/keepmeoutd
 Restart=always
 RestartSec=5
@@ -15,8 +22,6 @@ RestartSec=5
 # the timer state. StateDirectory= also makes the directory writable.
 StateDirectory=keepmeout
 StateDirectoryMode=0755
-RuntimeDirectory=keepmeout
-RuntimeDirectoryMode=0755
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes

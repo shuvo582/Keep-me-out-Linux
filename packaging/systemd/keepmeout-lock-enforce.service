@@ -1,0 +1,8 @@
+[Unit]
+Description=Keep Me Out - terminate logins before the lock screen
+Documentation=man:keepmeoutd(8)
+Before=keepmeout-lock-ui.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/keepmeout/lock-enforce

@@ -1,3 +1,16 @@
+keepmeout (0.2.0) unstable; urgency=medium
+
+  * Add a lock-screen mode that boots straight into a full-screen lock
+    target with no getty, display manager, SSH or user session.
+  * Ignore shutdown inhibitors and add a timeout to the power-off call.
+  * Enforce the mode before getty, the display manager and sshd can start.
+  * Refuse re-arming an active timer and refuse cancelling an active lock.
+  * Validate the stored deadline against the duration.
+  * Make --dry-run read-only and gate --state-file behind a development
+    environment variable.
+
+ -- Shuvo <shuvo582@users.noreply.github.com>  Mon, 14 Dec 2026 12:00:00 +0000
+
 keepmeout (0.1.0) unstable; urgency=medium
 
   * Initial release: state manager, early-boot daemon, GTK3 UI and Polkit

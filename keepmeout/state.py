@@ -1,9 +1,9 @@
 """Persistent state for the Keep Me Out timer.
 
 The state file is the single source of truth for an active timer. It has to
-survive a power cycle: the whole point of the tool is that the machine powers
-itself off while a timer runs and powers off again on every boot until the
-deadline has passed.
+survive a power cycle: the tool powers the machine off or locks it while a
+timer runs, and returns to the same mode on every boot until the deadline has
+passed.
 
 Writes are atomic (temp file, fsync, rename, directory fsync) so that a power
 loss in the middle of a write can never leave a half written file behind.
@@ -19,12 +19,19 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
-STATE_VERSION = 1
+STATE_VERSION = 2
 
 #: Shortest timer that may be configured, in seconds.
 MIN_DURATION_SECONDS = 60
 #: Hard cap (4 hours) on every timer that may be configured, in seconds.
 MAX_DURATION_SECONDS = 4 * 60 * 60
+
+#: Power the machine off when the timer is armed.
+MODE_SHUTDOWN = "shutdown"
+#: Boot into the full-screen lock screen instead of powering the machine off.
+MODE_LOCK = "lock"
+VALID_MODES = (MODE_SHUTDOWN, MODE_LOCK)
+DEFAULT_MODE = MODE_SHUTDOWN
 
 DEFAULT_STATE_DIR = "/var/lib/keepmeout"
 STATE_FILENAME = "state.json"
@@ -52,7 +59,7 @@ def validate_duration(seconds: Any) -> int:
     """Return *seconds* as an int, or raise ``ValueError`` if out of range."""
     try:
         value = int(seconds)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError("duration must be a whole number of seconds")
     if value < MIN_DURATION_SECONDS:
         raise ValueError(
@@ -65,6 +72,15 @@ def validate_duration(seconds: Any) -> int:
     return value
 
 
+def validate_mode(mode: Any) -> str:
+    """Return *mode* when it is supported, or raise ``ValueError``."""
+    if mode not in VALID_MODES:
+        raise ValueError(
+            "mode must be one of: %s" % ", ".join(VALID_MODES)
+        )
+    return mode
+
+
 @dataclass(frozen=True)
 class TimerState:
     """An armed timer, stored with absolute timestamps so it survives reboots."""
@@ -72,6 +88,7 @@ class TimerState:
     started_at: float
     duration: int
     deadline: float
+    mode: str = DEFAULT_MODE
     version: int = STATE_VERSION
 
     def remaining_seconds(self, now: Optional[float] = None) -> int:
@@ -88,6 +105,7 @@ class TimerState:
             "started_at": round(self.started_at, 3),
             "duration": self.duration,
             "deadline": round(self.deadline, 3),
+            "mode": self.mode,
         }
 
     @classmethod
@@ -100,25 +118,39 @@ class TimerState:
         started_at = float(data["started_at"])
         if not math.isfinite(deadline) or not math.isfinite(started_at):
             raise ValueError("state contains non finite timestamps")
-        version = int(data.get("version", STATE_VERSION))
+        if deadline < started_at:
+            raise ValueError("deadline is before the start time")
+        if abs(deadline - (started_at + duration)) > 1.0:
+            raise ValueError("deadline does not match the duration")
+        if deadline - started_at > MAX_DURATION_SECONDS + 1.0:
+            raise ValueError("deadline exceeds the maximum duration")
+        # Version 1 states predate the mode field and are shutdown timers.
+        version = int(data.get("version", 1))
+        mode = validate_mode(data.get("mode", DEFAULT_MODE))
         return cls(
             started_at=started_at,
             duration=duration,
             deadline=deadline,
+            mode=mode,
             version=version,
         )
 
 
 def create_state(
-    duration: int, now: Optional[float] = None, reason: str = ""
+    duration: int,
+    now: Optional[float] = None,
+    mode: str = DEFAULT_MODE,
+    reason: str = "",
 ) -> TimerState:
     """Create an armed timer of *duration* seconds starting at *now*."""
     seconds = validate_duration(duration)
+    selected_mode = validate_mode(mode)
     start = time.time() if now is None else now
     return TimerState(
         started_at=start,
         duration=seconds,
         deadline=start + seconds,
+        mode=selected_mode,
     )
 
 
@@ -134,7 +166,7 @@ def read_state(path: Optional[str] = None) -> Optional[TimerState]:
         return None
     try:
         return TimerState.from_dict(data)
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, OverflowError):
         return None
 
 

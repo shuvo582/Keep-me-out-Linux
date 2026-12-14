@@ -1,7 +1,7 @@
 #!/usr/bin/make -f
 # Build the Keep Me Out Debian package.
 #
-# The package is pure Python, so the module tree and the two entry point
+# The package is pure Python, so the module tree and the entry point
 # scripts are installed directly instead of pulling in a Python build
 # system. packaging/ holds the single copy of every shipped file.
 
@@ -19,10 +19,20 @@ override_dh_auto_install:
 	install -d debian/keepmeout/usr/bin
 	install -m 0755 debian/keepmeoutd debian/keepmeout/usr/bin/keepmeoutd
 	install -m 0755 debian/keepmeout-ui debian/keepmeout/usr/bin/keepmeout-ui
-	# The systemd unit. dh_installsystemd picks it up from the package
-	# directory and generates the enable and start hooks.
+	install -m 0755 debian/keepmeout-lock-ui debian/keepmeout/usr/bin/keepmeout-lock-ui
+	# The systemd units. dh_installsystemd picks up keepmeoutd.service and
+	# generates the enable and start hooks. The lock units are started by
+	# keepmeout-lock.target, which the daemon selects with set-default.
 	install -d debian/keepmeout/usr/lib/systemd/system
 	install -m 0644 packaging/systemd/keepmeoutd.service debian/keepmeout/usr/lib/systemd/system/keepmeoutd.service
+	install -m 0644 packaging/systemd/keepmeout-lock.target debian/keepmeout/usr/lib/systemd/system/keepmeout-lock.target
+	install -m 0644 packaging/systemd/keepmeout-lock-enforce.service debian/keepmeout/usr/lib/systemd/system/keepmeout-lock-enforce.service
+	install -m 0644 packaging/systemd/keepmeout-lock-ui.service debian/keepmeout/usr/lib/systemd/system/keepmeout-lock-ui.service
+	# The lock enforcement script and its PAM session.
+	install -d debian/keepmeout/usr/lib/keepmeout
+	install -m 0755 packaging/keepmeout/lock-enforce debian/keepmeout/usr/lib/keepmeout/lock-enforce
+	install -d debian/keepmeout/etc/pam.d
+	install -m 0644 packaging/pam.d/keepmeout-lock debian/keepmeout/etc/pam.d/keepmeout-lock
 	# The Polkit policy.
 	install -d debian/keepmeout/usr/share/polkit-1/actions
 	install -m 0644 packaging/polkit/org.keepmeout.policy debian/keepmeout/usr/share/polkit-1/actions/org.keepmeout.policy
@@ -34,7 +44,7 @@ override_dh_auto_install:
 	install -m 0644 packaging/man/keepmeoutd.8 debian/keepmeout/usr/share/man/man8/keepmeoutd.8
 
 override_dh_installsystemd:
-	# Start and enable the daemon on install so the shutdown is enforced
+	# Start and enable the daemon on install so the selected mode is enforced
 	# from the first boot after the package is installed.
 	dh_installsystemd --name=keepmeoutd
 

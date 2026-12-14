@@ -15,12 +15,17 @@ Depends:
  python3-gi,
  gir1.2-gtk-3.0,
  policykit-1,
+ systemd,
+ libpam-systemd,
+ adduser,
+ cage,
 Recommends: dbus-x11, policykit-1-agent, gnome-shell | kde-plasma-workspace | xfce4-session
-Description: shut the machine down and keep it off until a timer expires
- Keep Me Out shuts the machine down as soon as a timer is armed and shuts it
- down again on every boot while the timer is still running. When the timer
- expires the machine boots normally again.
+Description: shut down or lock the machine until a timer expires
+ Keep Me Out can power the machine off as soon as a timer is armed, or switch
+ to a full-screen lock screen with no getty, display manager, SSH or user
+ session. Both modes return on every boot while the timer is still running,
+ and both become normal again when the timer expires.
  .
  It provides a GTK3 window to pick a preset timer (20 minutes, 1 hour or
- 4 hours) and an early-boot daemon that enforces the shutdown. Privileged
- actions are authorized through Polkit.
+ 4 hours) and a mode, plus an early-boot daemon that enforces the timer.
+ Privileged actions are authorized through Polkit.

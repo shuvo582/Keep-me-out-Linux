@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Keep Me Out
-Comment=Shut the machine down and keep it off until a timer expires
-Exec=keepmeout-ui
+Comment=Shut down or lock the machine until a timer expires
+Exec=/usr/bin/keepmeout-ui
 Icon=system-shutdown
 Terminal=false
 Categories=System;Utility;
-Keywords=shutdown;timer;focus;offline;
+Keywords=shutdown;lock;timer;focus;offline;

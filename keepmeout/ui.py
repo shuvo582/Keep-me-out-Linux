@@ -23,12 +23,30 @@ from . import state as state_module  # noqa: E402
 LOG = logging.getLogger("keepmeout-ui")
 
 #: Privileged helper used to obtain an authorization from the user.
-POLKIT_HELPER = "pkexec"
+POLKIT_HELPER = "/usr/bin/pkexec"
 #: The privileged binary that performs the actual work.
-DAEMON_BINARY = "keepmeoutd"
+DAEMON_BINARY = "/usr/bin/keepmeoutd"
 
 #: Presets offered in the UI, matching :data:`state_module.DURATION_PRESETS`.
 PRESETS = state_module.DURATION_PRESETS
+
+#: Modes offered in the UI: label and the value the daemon expects.
+MODE_OPTIONS = (
+    ("Shut down", state_module.MODE_SHUTDOWN),
+    ("Lock screen", state_module.MODE_LOCK),
+)
+
+MODE_DESCRIPTIONS = {
+    state_module.MODE_SHUTDOWN: (
+        "Pick a timer. The machine shuts down immediately and keeps shutting "
+        "down on every boot until the timer runs out."
+    ),
+    state_module.MODE_LOCK: (
+        "Pick a timer. The machine locks immediately with no login, terminal "
+        "or desktop shortcut, and boots straight back into the lock screen "
+        "until the timer runs out."
+    ),
+}
 
 #: Range of the custom timer spin button, in whole minutes. One minute matches
 #: :data:`state_module.MIN_DURATION_SECONDS`; 240 minutes matches
@@ -81,15 +99,12 @@ class KeepMeOutWindow(Gtk.Window):
         heading.set_markup("<span size='x-large' weight='bold'>Keep Me Out</span>")
         box.pack_start(heading, False, False, 0)
 
-        description = Gtk.Label(
-            label=(
-                "Pick a timer. The machine shuts down immediately and keeps "
-                "shutting down on every boot until the timer runs out."
-            )
+        self._description = Gtk.Label(
+            label=MODE_DESCRIPTIONS[state_module.MODE_SHUTDOWN]
         )
-        description.set_line_wrap(True)
-        description.set_max_width_chars(44)
-        box.pack_start(description, False, False, 0)
+        self._description.set_line_wrap(True)
+        self._description.set_max_width_chars(44)
+        box.pack_start(self._description, False, False, 0)
 
         self._status = Gtk.Label(label="No timer armed")
         self._status.set_line_wrap(True)
@@ -98,6 +113,15 @@ class KeepMeOutWindow(Gtk.Window):
         self._selection = Gtk.Label(label="No timer selected")
         self._selection.set_line_wrap(True)
         box.pack_start(self._selection, False, False, 0)
+
+        mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        mode_row.pack_start(Gtk.Label(label="Mode:"), False, False, 0)
+        self._mode_combo = Gtk.ComboBoxText()
+        for label, value in MODE_OPTIONS:
+            self._mode_combo.append(value, label)
+        self._mode_combo.set_active_id(state_module.MODE_SHUTDOWN)
+        mode_row.pack_start(self._mode_combo, False, False, 0)
+        box.pack_start(mode_row, False, False, 0)
 
         grid = Gtk.Grid(column_spacing=8, row_spacing=4)
         box.pack_start(grid, False, False, 0)
@@ -142,6 +166,20 @@ class KeepMeOutWindow(Gtk.Window):
         self._cancel_button.connect("clicked", self._on_cancel)
         actions.pack_start(self._cancel_button, True, True, 0)
 
+        self._mode_combo.connect("changed", self._on_mode_changed)
+
+    def _selected_mode(self) -> str:
+        return self._mode_combo.get_active_id() or state_module.MODE_SHUTDOWN
+
+    def _on_mode_changed(self, _combo: Gtk.ComboBoxText) -> None:
+        self._description.set_text(
+            MODE_DESCRIPTIONS.get(
+                self._selected_mode(),
+                MODE_DESCRIPTIONS[state_module.MODE_SHUTDOWN],
+            )
+        )
+        self._refresh()
+
     def _on_preset_toggled(self, button: Gtk.RadioButton, seconds: int) -> None:
         if button.get_active():
             self._custom_spin.set_sensitive(False)
@@ -173,7 +211,14 @@ class KeepMeOutWindow(Gtk.Window):
         if self._active_seconds is None:
             self._show_error("Pick a timer first.")
             return
-        result = run_privileged(["--arm", str(self._active_seconds)])
+        result = run_privileged(
+            [
+                "--arm",
+                str(self._active_seconds),
+                "--mode",
+                self._selected_mode(),
+            ]
+        )
         if result.returncode != 0:
             self._show_error(_error_message(result, "The timer could not be armed."))
             return
@@ -212,11 +257,20 @@ class KeepMeOutWindow(Gtk.Window):
             self._update_start_sensitivity(False)
             return
         minutes, seconds = divmod(remaining, 60)
-        self._status.set_text(
-            "Timer armed, %02d:%02d remaining. The machine shuts down again on "
-            "every boot until it runs out." % (minutes, seconds)
-        )
-        self._cancel_button.set_sensitive(True)
+        if current.mode == state_module.MODE_LOCK:
+            self._status.set_text(
+                "Lock timer armed, %02d:%02d remaining. The device boots back "
+                "into the lock screen until it runs out. Cancel is disabled."
+                % (minutes, seconds)
+            )
+            self._cancel_button.set_sensitive(False)
+        else:
+            self._status.set_text(
+                "Shut-down timer armed, %02d:%02d remaining. The machine shuts "
+                "down again on every boot until it runs out."
+                % (minutes, seconds)
+            )
+            self._cancel_button.set_sensitive(True)
         self._update_start_sensitivity(True)
 
     def _show_error(self, message: str) -> None:

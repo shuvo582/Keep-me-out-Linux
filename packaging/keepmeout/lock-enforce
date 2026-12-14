@@ -1,0 +1,27 @@
+#!/bin/sh
+# Remove every normal login path while the Keep Me Out lock target is active.
+# The lock screen itself is started after this script has finished.
+set -eu
+
+# End existing login sessions.
+if command -v loginctl >/dev/null 2>&1; then
+    loginctl list-sessions --no-legend 2>/dev/null | while read -r session _rest; do
+        if [ -n "$session" ]; then
+            loginctl terminate-session "$session" 2>/dev/null || true
+        fi
+    done
+fi
+
+# Stop local and remote login services. The lock target also Conflicts with
+# most of these, but serial consoles and user managers need explicit help.
+systemctl stop getty.target 2>/dev/null || true
+systemctl stop 'getty@*.service' 2>/dev/null || true
+systemctl stop 'serial-getty@*.service' 2>/dev/null || true
+systemctl stop display-manager.service 2>/dev/null || true
+systemctl stop ssh.service 2>/dev/null || true
+systemctl stop sshd.service 2>/dev/null || true
+systemctl stop ssh.socket 2>/dev/null || true
+systemctl stop sshd.socket 2>/dev/null || true
+systemctl stop 'user@*.service' 2>/dev/null || true
+
+exit 0

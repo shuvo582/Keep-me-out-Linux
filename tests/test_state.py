@@ -14,6 +14,13 @@ class DurationValidationTests(unittest.TestCase):
         for seconds in (20 * 60, 60 * 60, 4 * 60 * 60):
             self.assertEqual(state.validate_duration(seconds), seconds)
 
+    def test_mode_validation(self):
+        for mode in (state.MODE_SHUTDOWN, state.MODE_LOCK):
+            self.assertEqual(state.validate_mode(mode), mode)
+        for mode in ("", "kiosk", None):
+            with self.assertRaises(ValueError):
+                state.validate_mode(mode)
+
     def test_rejects_more_than_four_hours(self):
         self.assertEqual(state.MAX_DURATION_SECONDS, 14400)
         with self.assertRaises(ValueError):
@@ -27,7 +34,7 @@ class DurationValidationTests(unittest.TestCase):
                 state.validate_duration(value)
 
     def test_rejects_non_numeric_durations(self):
-        for value in ("soon", None, [1]):
+        for value in ("soon", None, [1], float("inf")):
             with self.assertRaises(ValueError):
                 state.validate_duration(value)
 
@@ -50,6 +57,58 @@ class StateTests(unittest.TestCase):
         self.assertEqual(loaded.duration, 3600)
         self.assertEqual(loaded.deadline, 4600.0)
         self.assertEqual(loaded.started_at, 1000.0)
+        self.assertEqual(loaded.mode, state.MODE_SHUTDOWN)
+
+    def test_lock_mode_round_trip(self):
+        timer = state.create_state(600, now=1000.0, mode=state.MODE_LOCK)
+        state.write_state(timer, self.path)
+        loaded = state.read_state(self.path)
+        self.assertIsNotNone(loaded)
+        self.assertEqual(loaded.mode, state.MODE_LOCK)
+        self.assertEqual(loaded.duration, 600)
+
+    def test_version_one_state_defaults_to_shutdown(self):
+        with open(self.path, "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "version": 1,
+                    "started_at": 0.0,
+                    "duration": 60,
+                    "deadline": 60.0,
+                },
+                handle,
+            )
+        loaded = state.read_state(self.path)
+        self.assertIsNotNone(loaded)
+        self.assertEqual(loaded.mode, state.MODE_SHUTDOWN)
+
+    def test_invalid_mode_is_rejected(self):
+        with open(self.path, "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "version": 2,
+                    "started_at": 0.0,
+                    "duration": 60,
+                    "deadline": 60.0,
+                    "mode": "kiosk",
+                },
+                handle,
+            )
+        self.assertIsNone(state.read_state(self.path))
+
+    def test_deadline_must_match_the_duration(self):
+        with open(self.path, "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "version": 2,
+                    "started_at": 0.0,
+                    "duration": 60,
+                    "deadline": 999999.0,
+                    "mode": "shutdown",
+                },
+                handle,
+            )
+        self.assertIsNone(state.read_state(self.path))
 
     def test_missing_file_reads_as_none(self):
         self.assertIsNone(state.read_state(self.path))
