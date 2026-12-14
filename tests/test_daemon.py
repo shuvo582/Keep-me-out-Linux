@@ -26,7 +26,7 @@ class ArmTimerTests(unittest.TestCase):
 
     def test_arming_above_the_cap_is_refused(self):
         with mock.patch.object(daemon, "power_off") as power:
-            code = daemon.arm_timer(14401, self.path)
+            code = daemon.arm_timer(43201, self.path)
         self.assertEqual(code, 2)
         self.assertFalse(power.called)
         self.assertIsNone(state.read_state(self.path))
@@ -130,7 +130,7 @@ class ExpiryTests(unittest.TestCase):
         timer = state.create_state(3600)
         timer = state.TimerState(
             started_at=timer.started_at,
-            duration=20000,
+            duration=50000,
             deadline=timer.deadline,
         )
         state.write_state(timer, self.path)

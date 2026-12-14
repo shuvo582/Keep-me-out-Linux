@@ -6,5 +6,5 @@
    with no login, terminal, desktop shortcut or cancel button. Rebooting
    should boot straight back into the lock screen. When the timer is up, the
    PC should become normal.
-3. The maximum time I can give should be 4 hours.
+3. The maximum time I can give should be 12 hours.
 4. The timer survives reboots and is stored with an absolute deadline.

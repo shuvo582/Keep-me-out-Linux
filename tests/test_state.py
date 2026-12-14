@@ -21,10 +21,10 @@ class DurationValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 state.validate_mode(mode)
 
-    def test_rejects_more_than_four_hours(self):
-        self.assertEqual(state.MAX_DURATION_SECONDS, 14400)
+    def test_rejects_more_than_twelve_hours(self):
+        self.assertEqual(state.MAX_DURATION_SECONDS, 43200)
         with self.assertRaises(ValueError):
-            state.validate_duration(14401)
+            state.validate_duration(43201)
         with self.assertRaises(ValueError):
             state.validate_duration(24 * 60 * 60)
 

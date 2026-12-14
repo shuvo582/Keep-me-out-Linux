@@ -15,8 +15,8 @@ returns to the same state.
 ## Features
 
 - Preset timers: 20 minutes, 1 hour, 4 hours.
-- Custom timer: any whole number of minutes from 1 to 240.
-- Maximum timer: 4 hours (14400 seconds), enforced in the state manager.
+- Custom timer: any whole number of minutes from 1 to 720.
+- Maximum timer: 12 hours (43200 seconds), enforced in the state manager.
 - The timer survives reboots: it is stored on disk with an absolute deadline.
 - The daemon runs at early boot, before any user session, so the selected
   mode is enforced again on every boot.

@@ -23,8 +23,8 @@ STATE_VERSION = 2
 
 #: Shortest timer that may be configured, in seconds.
 MIN_DURATION_SECONDS = 60
-#: Hard cap (4 hours) on every timer that may be configured, in seconds.
-MAX_DURATION_SECONDS = 4 * 60 * 60
+#: Hard cap (12 hours) on every timer that may be configured, in seconds.
+MAX_DURATION_SECONDS = 12 * 60 * 60
 
 #: Power the machine off when the timer is armed.
 MODE_SHUTDOWN = "shutdown"
@@ -67,7 +67,7 @@ def validate_duration(seconds: Any) -> int:
         )
     if value > MAX_DURATION_SECONDS:
         raise ValueError(
-            "duration must not exceed %d seconds (4 hours)" % MAX_DURATION_SECONDS
+            "duration must not exceed %d seconds (12 hours)" % MAX_DURATION_SECONDS
         )
     return value
 
