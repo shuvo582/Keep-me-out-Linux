@@ -19,12 +19,13 @@ Depends:
  libpam-systemd,
  adduser,
  cage,
-Recommends: dbus-x11, policykit-1-agent, gnome-shell | kde-plasma-workspace | xfce4-session
+ bubblewrap,
+Recommends: desky, dbus-x11, policykit-1-agent, gnome-shell | kde-plasma-workspace | xfce4-session
 Description: shut down or lock the machine until a timer expires
- Keep Me Out can power the machine off as soon as a timer is armed, or switch
- to a full-screen lock screen with no getty, display manager, SSH or user
- session. Both modes return on every boot while the timer is still running,
- and both become normal again when the timer expires.
+ Keep Me Out can power the machine off as soon as a timer is armed, switch
+ to a full-screen lock screen, or boot into an offline kiosk that runs only
+ the signed-in Desky/YPT application. All modes return on every boot while
+ the timer is still running, and all become normal again when it expires.
  .
  It provides a GTK3 window to pick a preset timer (20 minutes, 1 hour or
  4 hours) and a mode, plus an early-boot daemon that enforces the timer.

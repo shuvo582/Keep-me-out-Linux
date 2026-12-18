@@ -1,0 +1,127 @@
+#!/bin/sh
+# Run the YPT/Desky application inside a private, offline sandbox.
+#
+# The kiosk user sees its own copied Desky data, a read-only /usr and /etc,
+# the display socket and the GPU. It has no host home, no session bus, no
+# network, no media mounts and an empty /usr/bin, so the app cannot start a
+# browser, a terminal or a helper tool even if one of its buttons tries to.
+#
+# The display backend is chosen by the root-owned /etc/keepmeout/app-backend
+# file: "wayland" (default) or "x11". The kiosk user cannot edit it, so it
+# cannot widen its own sandbox.
+set -eu
+
+home=/var/lib/keepmeout/ypt-home
+uid=$(id -u)
+runtime=${XDG_RUNTIME_DIR:-/run/user/$uid}
+display=${WAYLAND_DISPLAY:-wayland-0}
+config=/etc/keepmeout/app-backend
+
+fail() {
+    echo "ypt-kiosk: $*" >&2
+    exit 1
+}
+
+backend=wayland
+if [ -e "$config" ] || [ -L "$config" ]; then
+    if [ -L "$config" ] || [ ! -f "$config" ]; then
+        fail "$config must be a regular file, not a symlink"
+    fi
+    owner=$(stat -c '%u:%g' "$config") || fail "cannot stat $config"
+    [ "$owner" = "0:0" ] || fail "$config must be owned by root:root"
+    perms=$(stat -c '%a' "$config") || fail "cannot stat $config"
+    if [ $((0$perms & 022)) -ne 0 ]; then
+        fail "$config must not be writable by group or others"
+    fi
+    backend=$(tr -d '[:space:]' < "$config") || fail "cannot read $config"
+    case "$backend" in
+        wayland | x11) ;;
+        *) fail "$config must contain 'wayland' or 'x11'" ;;
+    esac
+fi
+
+mkdir -p "$home/.run"
+
+set -- \
+    --unshare-all \
+    --new-session \
+    --clearenv \
+    --ro-bind /usr /usr \
+    --ro-bind /lib /lib \
+    --ro-bind /lib64 /lib64 \
+    --ro-bind /etc /etc \
+    --proc /proc \
+    --dev /dev \
+    --dev-bind /dev/dri /dev/dri \
+    --tmpfs /dev/shm \
+    --tmpfs /tmp \
+    --tmpfs /home \
+    --bind "$home" /home/keepmeout \
+    --dir /home/keepmeout/.local/share \
+    --bind /var/lib/keepmeout/ypt-data /home/keepmeout/.local/share/com.desky.desky \
+    --tmpfs /usr/bin \
+    --tmpfs /usr/share/applications \
+    --tmpfs /usr/local/share/applications \
+    --dir /home/keepmeout/.run \
+    --setenv HOME /home/keepmeout \
+    --setenv USER yptkiosk \
+    --setenv LOGNAME yptkiosk \
+    --setenv PATH /usr/lib/desky \
+    --setenv TMPDIR /tmp \
+    --setenv LANG C.UTF-8 \
+    --setenv LC_ALL C.UTF-8 \
+    --setenv XDG_RUNTIME_DIR /home/keepmeout/.run \
+    --setenv XDG_DATA_HOME /home/keepmeout/.local/share \
+    --setenv XDG_CONFIG_HOME /home/keepmeout/.config \
+    --setenv XDG_CACHE_HOME /home/keepmeout/.cache \
+    --setenv XDG_STATE_HOME /home/keepmeout/.local/state \
+    --setenv XDG_DATA_DIRS /usr/local/share:/usr/share \
+    --setenv XDG_CONFIG_DIRS /etc/xdg \
+    --setenv GSETTINGS_BACKEND memory \
+    --setenv NO_AT_BRIDGE 1 \
+    --setenv LD_LIBRARY_PATH /usr/lib/desky/lib
+
+case "$backend" in
+    wayland)
+        set -- "$@" \
+            --bind "$runtime/$display" "/home/keepmeout/.run/$display" \
+            --setenv XDG_SESSION_TYPE wayland \
+            --setenv XDG_CURRENT_DESKTOP cage \
+            --setenv WAYLAND_DISPLAY "$display" \
+            --setenv GDK_BACKEND wayland
+        ;;
+    x11)
+        # Cage starts Xwayland on demand and hands its child a DISPLAY. Bind
+        # only that one socket, never the whole /tmp/.X11-unix directory
+        # (which would also expose the host's real X0 desktop).
+        target=${DISPLAY:-}
+        case "$target" in
+            :[0-9]*) number=${target#:} ;;
+            unix:[0-9]*) number=${target#unix:} ;;
+            *) fail "x11 backend selected but cage supplied no local DISPLAY" ;;
+        esac
+        number=${number%%.*}
+        socket=/tmp/.X11-unix/X$number
+        [ -S "$socket" ] || fail "x11 backend selected but $socket is missing"
+        [ ! -L "$socket" ] || fail "$socket must not be a symlink"
+        if [ "$(stat -c '%u' "$socket")" != "$uid" ]; then
+            fail "$socket is not owned by the kiosk user"
+        fi
+        set -- "$@" \
+            --dir /tmp/.X11-unix \
+            --bind "$socket" "$socket" \
+            --setenv XDG_SESSION_TYPE x11 \
+            --setenv DISPLAY "$target" \
+            --setenv GDK_BACKEND x11
+        # wlroots normally starts Xwayland without an authority file. If one
+        # is present, pass only that file.
+        if [ -n "${XAUTHORITY:-}" ] && [ -f "$XAUTHORITY" ] && [ ! -L "$XAUTHORITY" ] \
+            && [ "$(stat -c '%u' "$XAUTHORITY")" = "$uid" ]; then
+            set -- "$@" \
+                --ro-bind "$XAUTHORITY" "$XAUTHORITY" \
+                --setenv XAUTHORITY "$XAUTHORITY"
+        fi
+        ;;
+esac
+
+exec bwrap "$@" --chdir /home/keepmeout -- /usr/lib/desky/desky

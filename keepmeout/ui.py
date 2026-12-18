@@ -18,6 +18,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
+from . import appmode  # noqa: E402
 from . import state as state_module  # noqa: E402
 
 LOG = logging.getLogger("keepmeout-ui")
@@ -34,6 +35,7 @@ PRESETS = state_module.DURATION_PRESETS
 MODE_OPTIONS = (
     ("Shut down", state_module.MODE_SHUTDOWN),
     ("Lock screen", state_module.MODE_LOCK),
+    ("YPT only (offline)", state_module.MODE_APP),
 )
 
 MODE_DESCRIPTIONS = {
@@ -45,6 +47,12 @@ MODE_DESCRIPTIONS = {
         "Pick a timer. The machine locks immediately with no login, terminal "
         "or desktop shortcut, and boots straight back into the lock screen "
         "until the timer runs out."
+    ),
+    state_module.MODE_APP: (
+        "Pick a timer. The machine boots into an offline kiosk that runs only "
+        "the signed-in Desky/YPT app, with no network, no terminal, no file "
+        "access outside the app's own data, and no cancel. This is a "
+        "self-discipline tool, not a security boundary."
     ),
 }
 
@@ -211,6 +219,11 @@ class KeepMeOutWindow(Gtk.Window):
         if self._active_seconds is None:
             self._show_error("Pick a timer first.")
             return
+        if self._selected_mode() == state_module.MODE_APP:
+            problem = appmode.login_problem()
+            if problem:
+                self._show_error(problem)
+                return
         result = run_privileged(
             [
                 "--arm",
@@ -257,7 +270,14 @@ class KeepMeOutWindow(Gtk.Window):
             self._update_start_sensitivity(False)
             return
         minutes, seconds = divmod(remaining, 60)
-        if current.mode == state_module.MODE_LOCK:
+        if current.mode == state_module.MODE_APP:
+            self._status.set_text(
+                "YPT-only timer armed, %02d:%02d remaining. The device boots "
+                "back into the offline YPT kiosk until it runs out. Cancel is "
+                "disabled." % (minutes, seconds)
+            )
+            self._cancel_button.set_sensitive(False)
+        elif current.mode == state_module.MODE_LOCK:
             self._status.set_text(
                 "Lock timer armed, %02d:%02d remaining. The device boots back "
                 "into the lock screen until it runs out. Cancel is disabled."

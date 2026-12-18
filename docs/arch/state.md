@@ -15,7 +15,8 @@ cycle, so the state is stored on disk with an absolute deadline and a mode.
 | `STATE_VERSION` | `state.py:22` | Current schema version, 2. |
 | `MIN_DURATION_SECONDS` | `state.py:25` | Shortest allowed timer, 60. |
 | `MAX_DURATION_SECONDS` | `state.py:27` | Hard cap, 43200 (12 hours). |
-| `MODE_SHUTDOWN` / `MODE_LOCK` | `state.py:30` | Supported enforcement modes. |
+| `MODE_SHUTDOWN` / `MODE_LOCK` / `MODE_APP` | `state.py:30` | Supported enforcement modes. |
+| `LOCK_TARGET_MODES` | `state.py:36` | Modes enforced through a kiosk target. |
 | `validate_duration()` | `state.py:58` | Raises `ValueError` outside 60..43200. |
 | `validate_mode()` | `state.py:75` | Raises `ValueError` for an unknown mode. |
 | `TimerState` | `state.py:85` | Frozen dataclass: timestamps, mode, duration. |
@@ -39,7 +40,7 @@ Version 1 states have no `mode` and are read as `shutdown`. Version 2 stores
 - the timestamps are not finite or the deadline precedes the start;
 - `deadline - started_at` does not match `duration` within one second;
 - the interval exceeds the four-hour cap;
-- `mode` is not `shutdown` or `lock`.
+- `mode` is not `shutdown`, `lock` or `app`.
 
 This stops a hand-edited deadline from producing a timer interval longer than
 the cap.

@@ -3,6 +3,7 @@ debian/keepmeout/
 debian/.debhelper/
 debian/files
 debian/*.debhelper.log
+debian/*.debhelper
 debian/debhelper-build-stamp
 debian/*.substvars
 debian/*.deb

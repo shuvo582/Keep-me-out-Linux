@@ -8,3 +8,8 @@
    PC should become normal.
 3. The maximum time I can give should be 12 hours.
 4. The timer survives reboots and is stored with an absolute deadline.
+5. YPT-only mode: instead of the lock screen, boot into an offline kiosk
+   that runs only the signed-in Desky/YPT app, with no terminal, network,
+   browser or access to the rest of the home. It starts from the existing
+   Desky session (no login from scratch), queues study sessions offline, and
+   merges them back when the timer ends.

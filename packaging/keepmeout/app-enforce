@@ -1,0 +1,52 @@
+#!/bin/sh
+# Remove every normal login path while the Keep Me Out YPT kiosk is active.
+# The kiosk itself is started after the first run of this script; the daemon
+# runs it again on every poll so a session created later does not survive.
+set -eu
+
+# End every session that is not the YPT kiosk. The kiosk user is a system
+# account with no shell; any other login is an escape path.
+if command -v loginctl >/dev/null 2>&1; then
+    loginctl list-sessions --no-legend 2>/dev/null | while read -r session uid user seat tty _rest; do
+        [ -n "$session" ] || continue
+        if [ "$user" = "yptkiosk" ]; then
+            continue
+        fi
+        loginctl terminate-session "$session" 2>/dev/null || true
+    done
+fi
+
+# Stop local and remote login services. The app target also Conflicts with
+# most of these, but serial consoles and user managers need explicit help.
+systemctl stop getty.target 2>/dev/null || true
+systemctl stop 'getty@*.service' 2>/dev/null || true
+systemctl stop 'autovt@*.service' 2>/dev/null || true
+systemctl stop 'serial-getty@*.service' 2>/dev/null || true
+systemctl stop display-manager.service 2>/dev/null || true
+systemctl stop ssh.service 2>/dev/null || true
+systemctl stop sshd.service 2>/dev/null || true
+systemctl stop ssh.socket 2>/dev/null || true
+systemctl stop sshd.socket 2>/dev/null || true
+# Stop every lingering per-user manager except the kiosk account's own; the
+# kiosk's XDG_RUNTIME_DIR and Wayland socket belong to that manager.
+kiosk_uid="$(id -u yptkiosk 2>/dev/null || true)"
+if [ -n "$kiosk_uid" ]; then
+    systemctl list-units --type=service --no-legend 'user@*.service' 2>/dev/null \
+        | awk '{print $1}' \
+        | while read -r unit; do
+            [ -n "$unit" ] || continue
+            [ "$unit" = "user@${kiosk_uid}.service" ] && continue
+            systemctl stop "$unit" 2>/dev/null || true
+        done
+fi
+systemctl stop NetworkManager.service 2>/dev/null || true
+systemctl stop systemd-networkd.service 2>/dev/null || true
+systemctl stop networking.service 2>/dev/null || true
+systemctl stop iwd.service 2>/dev/null || true
+
+# logind starts a getty on demand when a VT becomes active, even when
+# getty.target is stopped. A runtime mask covers that path until the timer
+# expires; it disappears on reboot and is applied again by the boot gate.
+systemctl mask --runtime getty@.service autovt@.service serial-getty@.service 2>/dev/null || true
+
+exit 0

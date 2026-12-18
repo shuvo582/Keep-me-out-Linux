@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep Me Out single-application kiosk
+Documentation=man:keepmeoutd(8)
+Requires=basic.target
+After=basic.target plymouth-quit.service
+AllowIsolate=yes
+# No normal login path may exist while this target is active. Starting this
+# target stops these units; starting any of them stops this target again.
+Conflicts=getty.target display-manager.service ssh.service sshd.service ssh.socket sshd.socket NetworkManager.service systemd-networkd.service networking.service iwd.service
+Wants=keepmeoutd.service keepmeout-app-enforce.service keepmeout-app-ui.service plymouth-quit.service

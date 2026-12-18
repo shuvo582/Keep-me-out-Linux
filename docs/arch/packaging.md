@@ -15,7 +15,13 @@ The project ships as a Debian package built by GitHub Actions.
 - `packaging/systemd/keepmeout-lock.target` - the lock target.
 - `packaging/systemd/keepmeout-lock-enforce.service` - terminates logins.
 - `packaging/systemd/keepmeout-lock-ui.service` - runs `cage` + lock UI.
+- `packaging/systemd/keepmeout-app.target` - the YPT kiosk boot target.
+- `packaging/systemd/keepmeout-app-enforce.service` - the kiosk login sweep.
+- `packaging/systemd/keepmeout-app-ui.service` - runs `cage` + the sandbox.
 - `packaging/keepmeout/lock-enforce` - the login-termination script.
+- `packaging/keepmeout/app-enforce` - app-mode login sweep and getty mask.
+- `packaging/keepmeout/ypt-kiosk` - the offline `bubblewrap` runner.
+- `packaging/keepmeout/app-backend` - default kiosk backend conffile.
 - `packaging/pam.d/keepmeout-lock` - PAM session for the kiosk user.
 - `packaging/polkit/org.keepmeout.policy` - arm/cancel actions.
 - `.github/workflows/build-deb.yml` - the build workflow.
@@ -32,16 +38,22 @@ The project ships as a Debian package built by GitHub Actions.
 | `/usr/lib/systemd/system/keepmeout-lock.target` | `packaging/systemd/` |
 | `/usr/lib/systemd/system/keepmeout-lock-*.service` | `packaging/systemd/` |
 | `/usr/lib/keepmeout/lock-enforce` | `packaging/keepmeout/` |
+| `/usr/lib/keepmeout/app-enforce` | `packaging/keepmeout/` |
+| `/usr/lib/keepmeout/ypt-kiosk` | `packaging/keepmeout/` |
+| `/etc/keepmeout/app-backend` | `packaging/keepmeout/` (conffile) |
 | `/etc/pam.d/keepmeout-lock` | `packaging/pam.d/` |
 | `/usr/share/polkit-1/actions/org.keepmeout.policy` | `packaging/polkit/` |
 | `/usr/share/applications/keepmeout-ui.desktop` | `packaging/desktop/` |
 
 ## Boot selection
 
-`keepmeout-lock.target` is not enabled. The privileged helper selects it with
-`systemctl set-default` when a lock timer is armed, and stores the previous
-target in `/var/lib/keepmeout/previous-target`. The daemon restores that file
-when the timer expires or the package is removed.
+Neither `keepmeout-lock.target` nor `keepmeout-app.target` is enabled. The
+privileged helper selects one with `systemctl set-default` when a kiosk timer
+is armed, and stores the previous target in
+`/var/lib/keepmeout/previous-target`. The daemon restores that file when the
+timer expires or the package is removed. `debian/keepmeout.postinst` creates
+the `yptkiosk` account and its `0700` home; `postrm` handles both kiosk
+targets and removes the runtime getty mask.
 
 ## Build
 

@@ -28,6 +28,7 @@ import tempfile
 import time
 from typing import Optional
 
+from . import appmode
 from . import state as state_module
 from .state import MAX_DURATION_SECONDS, TimerState
 
@@ -40,10 +41,20 @@ POWER_OFF_COMMAND = ("systemctl", "--check-inhibitors=no", "poweroff")
 SERVICE_NAME = "keepmeoutd.service"
 #: Target that shows the full-screen lock screen and blocks normal logins.
 LOCK_TARGET = "keepmeout-lock.target"
+#: Target that shows only the whitelisted application (app mode).
+APP_TARGET = "keepmeout-app.target"
+#: Every target this daemon may select; none may be restored as "previous".
+KIOSK_TARGETS = (LOCK_TARGET, APP_TARGET)
 #: Target restored when a lock timer expires or is cancelled.
 DEFAULT_TARGET_FALLBACK = "graphical.target"
 #: File holding the target that was active before the lock target was chosen.
 PREVIOUS_TARGET_FILENAME = "previous-target"
+#: File holding the uid whose Desky data was copied into the app kiosk.
+APP_OWNER_FILENAME = "app-owner"
+#: Helper that terminates logins while the app kiosk is active.
+APP_ENFORCE_SCRIPT = "/usr/lib/keepmeout/app-enforce"
+#: Units masked at runtime so logind cannot spawn a getty during app mode.
+GETTY_UNITS = ("getty@.service", "autovt@.service", "serial-getty@.service")
 #: How long to wait for systemd to reach a usable state before acting.
 BOOT_GRACE_SECONDS = 5
 #: Polling interval while a timer is running.
@@ -131,14 +142,19 @@ def _safe_target(target: str) -> str:
     return DEFAULT_TARGET_FALLBACK
 
 
-def _default_target_before_lock() -> str:
-    """Return the target to restore after a lock timer.
+def _kiosk_target(mode: str) -> str:
+    """Return the systemd target that enforces *mode*."""
+    return APP_TARGET if mode == state_module.MODE_APP else LOCK_TARGET
 
-    If the current default is already the lock target (for example after a
+
+def _default_target_before_lock() -> str:
+    """Return the target to restore after a kiosk timer.
+
+    If the current default is already a kiosk target (for example after a
     stale lock), restore the graphical target instead of looping.
     """
     current = get_default_target()
-    if current == LOCK_TARGET:
+    if current in KIOSK_TARGETS:
         return DEFAULT_TARGET_FALLBACK
     return current
 
@@ -192,33 +208,117 @@ def isolate_target(target: str) -> None:
         )
 
 
-def start_lock_target() -> None:
-    """Start the lock target. Its Conflicts stop getty, the DM and SSH."""
+def _target_active(target: str) -> bool:
+    """Return whether *target* is currently active."""
     try:
         result = _run(
-            ("systemctl", "--no-block", "start", LOCK_TARGET),
-            timeout=SYSTEMCTL_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise SystemdError("could not start %s: %s" % (LOCK_TARGET, exc))
-    if result.returncode != 0:
-        detail = result.stderr.decode("utf-8", "replace").strip()
-        raise SystemdError(
-            "could not start %s (%s): %s"
-            % (LOCK_TARGET, result.returncode, detail)
-        )
-
-
-def lock_target_active() -> bool:
-    """Return whether the lock target is currently active."""
-    try:
-        result = _run(
-            ("systemctl", "is-active", "--quiet", LOCK_TARGET),
+            ("systemctl", "is-active", "--quiet", target),
             timeout=SYSTEMCTL_TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.TimeoutExpired):
         return False
     return result.returncode == 0
+
+
+def _start_target(target: str) -> None:
+    """Start *target*. Its Conflicts stop getty, the DM and SSH."""
+    try:
+        result = _run(
+            ("systemctl", "--no-block", "start", target),
+            timeout=SYSTEMCTL_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise SystemdError("could not start %s: %s" % (target, exc))
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace").strip()
+        raise SystemdError(
+            "could not start %s (%s): %s"
+            % (target, result.returncode, detail)
+        )
+
+
+def start_lock_target() -> None:
+    """Start the lock target."""
+    _start_target(LOCK_TARGET)
+
+
+def start_app_target() -> None:
+    """Start the single-application kiosk target."""
+    _start_target(APP_TARGET)
+
+
+def lock_target_active() -> bool:
+    """Return whether the lock target is currently active."""
+    return _target_active(LOCK_TARGET)
+
+
+def app_target_active() -> bool:
+    """Return whether the app kiosk target is currently active."""
+    return _target_active(APP_TARGET)
+
+
+def _stop_app_ui() -> None:
+    """Stop the kiosk application and wait for it to exit.
+
+    Only the UI unit is stopped, not the target: the target Wants this
+    daemon, so stopping the target from inside the daemon would stop the
+    daemon before it can merge the data and restore the normal target.
+    """
+    try:
+        result = _run(
+            ("systemctl", "stop", "keepmeout-app-ui.service"),
+            timeout=SYSTEMCTL_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        LOG.error("could not stop the YPT kiosk application: %s", exc)
+        return
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace").strip()
+        LOG.error(
+            "could not stop the YPT kiosk application (%s): %s",
+            result.returncode,
+            detail,
+        )
+
+
+def _mask_getty_units() -> None:
+    """Mask on-demand gettys for the duration of the app kiosk."""
+    try:
+        result = _run(
+            ("systemctl", "mask", "--runtime", *GETTY_UNITS),
+            timeout=SYSTEMCTL_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        LOG.error("could not mask the getty units: %s", exc)
+        return
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace").strip()
+        LOG.error("could not mask the getty units (%s): %s", result.returncode, detail)
+
+
+def _unmask_getty_units() -> None:
+    """Remove the runtime getty mask when the app kiosk ends."""
+    try:
+        _run(
+            ("systemctl", "unmask", "--runtime", *GETTY_UNITS),
+            timeout=SYSTEMCTL_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        LOG.error("could not unmask the getty units: %s", exc)
+
+
+def _enforce_app_sessions(dry_run: bool = False) -> None:
+    """Terminate logins that appeared after the kiosk target started."""
+    if dry_run or not os.path.exists(APP_ENFORCE_SCRIPT):
+        return
+    try:
+        result = _run((APP_ENFORCE_SCRIPT,), timeout=SYSTEMCTL_TIMEOUT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        LOG.debug("could not enforce the app sessions: %s", exc)
+        return
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace").strip()
+        LOG.debug("app session enforcement failed: %s", detail)
 
 
 def _previous_target_path(state_file: str) -> str:
@@ -266,7 +366,7 @@ def _read_previous_target(state_file: str) -> str:
             target = _safe_target(handle.read())
     except OSError:
         return DEFAULT_TARGET_FALLBACK
-    if target == LOCK_TARGET:
+    if target in KIOSK_TARGETS:
         return DEFAULT_TARGET_FALLBACK
     return target
 
@@ -278,6 +378,87 @@ def _clear_previous_target(state_file: str) -> None:
     except OSError:
         return
     state_module._fsync_directory(os.path.dirname(os.path.abspath(target_path)))
+
+
+def _app_owner_path(state_file: str) -> str:
+    return os.path.join(
+        os.path.dirname(os.path.abspath(state_file)), APP_OWNER_FILENAME
+    )
+
+
+def _write_app_owner(uid: int, state_file: str) -> None:
+    """Record whose Desky data the kiosk is using, for the merge-back."""
+    target_path = _app_owner_path(state_file)
+    directory = os.path.dirname(target_path)
+    handle_fd = None
+    temporary = None
+    try:
+        os.makedirs(directory, exist_ok=True)
+        handle_fd, temporary = tempfile.mkstemp(
+            dir=directory, prefix=".owner-", suffix=".tmp"
+        )
+        with os.fdopen(handle_fd, "w", encoding="utf-8") as handle:
+            handle_fd = None
+            handle.write("%d\n" % uid)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, target_path)
+        temporary = None
+    finally:
+        if handle_fd is not None:
+            try:
+                os.close(handle_fd)
+            except OSError:
+                pass
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+    state_module._fsync_directory(directory)
+
+
+def _read_app_owner(state_file: str) -> Optional[int]:
+    try:
+        with open(_app_owner_path(state_file), "r", encoding="utf-8") as handle:
+            raw = handle.read().strip()
+    except OSError:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+def _clear_app_owner(state_file: str) -> None:
+    try:
+        os.unlink(_app_owner_path(state_file))
+    except OSError:
+        return
+    state_module._fsync_directory(
+        os.path.dirname(os.path.abspath(_app_owner_path(state_file)))
+    )
+
+
+def _collect_app_data(state_file: str) -> None:
+    """Merge the kiosk's Desky data back and forget the owner."""
+    uid = _read_app_owner(state_file)
+    if uid is None:
+        return
+    try:
+        appmode.collect_kiosk_home(uid)
+    except (OSError, appmode.AppModeError, KeyError) as exc:
+        LOG.error("could not merge the YPT kiosk data back: %s", exc)
+        return
+    _clear_app_owner(state_file)
+
+
+def _finish_app_mode(state_file: str) -> None:
+    """Stop the app kiosk, restore gettys and merge the session data back."""
+    _stop_app_ui()
+    _unmask_getty_units()
+    _collect_app_data(state_file)
 
 
 def restore_default_target(state_file: str) -> None:
@@ -324,7 +505,10 @@ def arm_timer(
         return 4
     if current is not None and not dry_run:
         _expire_if_needed(current, target)
-
+    if not dry_run and _read_app_owner(target) is not None:
+        # A previous app arm crashed before it could merge its data; collect
+        # it before a new timer (of any mode) is written.
+        _finish_app_mode(target)
     if dry_run:
         LOG.info(
             "dry-run: would arm a %d second %s timer",
@@ -332,6 +516,21 @@ def arm_timer(
             selected_mode,
         )
         return 0
+
+    owner_uid = None
+    if selected_mode == state_module.MODE_APP:
+        owner_uid = appmode.invoking_uid()
+        if owner_uid is None:
+            LOG.error(
+                "refusing to arm app mode: arm it from the Keep Me Out window "
+                "so the signed-in desktop session can be copied"
+            )
+            return 5
+        try:
+            appmode.prepare_kiosk_home(owner_uid)
+        except (appmode.AppModeError, OSError, KeyError) as exc:
+            LOG.error("refusing to arm app mode: %s", exc)
+            return 5
 
     state = state_module.create_state(seconds, mode=selected_mode)
     state_module.write_state(state, target)
@@ -342,20 +541,36 @@ def arm_timer(
         time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(state.deadline)),
     )
 
-    if selected_mode == state_module.MODE_LOCK:
+    if selected_mode in state_module.LOCK_TARGET_MODES:
+        kiosk_target = _kiosk_target(selected_mode)
         try:
             _write_previous_target(_default_target_before_lock(), target)
         except SystemdError as exc:
             # The lock is more important than the restore hint; fall back to
             # the graphical target when the timer expires.
             LOG.error("could not save the previous target: %s", exc)
+        if selected_mode == state_module.MODE_APP:
+            try:
+                _write_app_owner(owner_uid, target)
+            except OSError as exc:
+                LOG.error("could not record the YPT kiosk owner: %s", exc)
+                state_module.clear_state(target)
+                _clear_previous_target(target)
+                return 5
+            _mask_getty_units()
         try:
-            set_default_target(LOCK_TARGET)
-            start_lock_target()
+            set_default_target(kiosk_target)
+            if selected_mode == state_module.MODE_APP:
+                start_app_target()
+            else:
+                start_lock_target()
         except SystemdError as exc:
-            _power_off_fallback("could not start the lock screen: %s" % exc)
+            _power_off_fallback("could not start the kiosk: %s" % exc)
             return 1
-        LOG.info("lock screen armed; the machine will boot into it")
+        if selected_mode == state_module.MODE_APP:
+            LOG.info("YPT kiosk armed; the machine will boot into it")
+        else:
+            LOG.info("lock screen armed; the machine will boot into it")
         return 0
 
     if wake_daemon():
@@ -374,14 +589,15 @@ def arm_timer(
 def cancel_timer(path: Optional[str] = None, dry_run: bool = False) -> int:
     """Clear an armed timer. Returns the process exit code.
 
-    A lock timer cannot be cancelled while it is active: only its deadline
-    may unlock the device. This keeps the lock from being a one-click escape.
+    A kiosk timer (lock or app) cannot be cancelled while it is active: only
+    its deadline may unlock the device. This keeps the kiosk from being a
+    one-click escape.
     """
     target = path or state_module.state_path()
     current = state_module.read_state(target)
 
     if current is not None and not current.is_expired():
-        if current.mode == state_module.MODE_LOCK:
+        if current.mode in state_module.LOCK_TARGET_MODES:
             LOG.error(
                 "refusing to cancel: the device is locked until the timer expires"
             )
@@ -399,9 +615,16 @@ def cancel_timer(path: Optional[str] = None, dry_run: bool = False) -> int:
 
     if current is not None:
         _expire_if_needed(current, target)
-    elif lock_target_active():
-        LOG.info("no timer, restoring the normal boot target")
-        restore_default_target(target)
+    else:
+        if _read_app_owner(target) is not None:
+            _finish_app_mode(target)
+        if (
+            lock_target_active()
+            or app_target_active()
+            or os.path.exists(_previous_target_path(target))
+        ):
+            LOG.info("no timer, restoring the normal boot target")
+            restore_default_target(target)
 
     if state_module.clear_state(target):
         LOG.info("timer cleared")
@@ -472,6 +695,55 @@ def _enforce_lock(
         _power_off_fallback("could not start the lock target: %s" % exc)
 
 
+def _enforce_app(
+    current: Optional[TimerState],
+    path: str,
+    dry_run: bool = False,
+    now: Optional[float] = None,
+) -> None:
+    """Make sure the app kiosk is active while an app timer is armed."""
+    if current is None or current.mode != state_module.MODE_APP:
+        return
+    current_time = time.time() if now is None else now
+    remaining = current.remaining_seconds(current_time)
+    if remaining <= 0:
+        return
+    _enforce_app_sessions(dry_run=dry_run)
+    if app_target_active():
+        return
+    LOG.info(
+        "app timer active, %d seconds remaining, starting the YPT kiosk",
+        remaining,
+    )
+    if dry_run:
+        return
+    if not os.path.exists(_previous_target_path(path)):
+        try:
+            _write_previous_target(_default_target_before_lock(), path)
+        except SystemdError as exc:
+            LOG.error("could not save the previous target: %s", exc)
+    try:
+        set_default_target(APP_TARGET)
+        start_app_target()
+    except SystemdError as exc:
+        _power_off_fallback("could not start the YPT kiosk: %s" % exc)
+
+
+def _enforce_kiosk(
+    current: Optional[TimerState],
+    path: str,
+    dry_run: bool = False,
+    now: Optional[float] = None,
+) -> None:
+    """Dispatch to the enforcement for the armed kiosk mode."""
+    if current is None:
+        return
+    if current.mode == state_module.MODE_APP:
+        _enforce_app(current, path, dry_run=dry_run, now=now)
+    elif current.mode == state_module.MODE_LOCK:
+        _enforce_lock(current, path, dry_run=dry_run, now=now)
+
+
 def _expire_if_needed(
     current: Optional[TimerState],
     path: str,
@@ -487,7 +759,9 @@ def _expire_if_needed(
     if dry_run:
         return None
     state_module.clear_state(path)
-    if current.mode == state_module.MODE_LOCK:
+    if current.mode in state_module.LOCK_TARGET_MODES:
+        if current.mode == state_module.MODE_APP:
+            _finish_app_mode(path)
         restore_default_target(path)
     return None
 
@@ -498,8 +772,15 @@ def run_once(path: Optional[str] = None, dry_run: bool = False) -> int:
     current = state_module.read_state(target)
     current = _expire_if_needed(current, target, dry_run=dry_run)
     if current is None:
-        pending_lock = os.path.exists(_previous_target_path(target))
-        if not dry_run and (pending_lock or lock_target_active()):
+        pending_app = _read_app_owner(target) is not None
+        pending_kiosk = (
+            os.path.exists(_previous_target_path(target))
+            or lock_target_active()
+            or app_target_active()
+        )
+        if not dry_run and (pending_app or pending_kiosk):
+            if pending_app:
+                _finish_app_mode(target)
             LOG.info("no timer, restoring the normal boot target")
             restore_default_target(target)
         LOG.info("no active timer")
@@ -507,8 +788,8 @@ def run_once(path: Optional[str] = None, dry_run: bool = False) -> int:
     if current.duration > MAX_DURATION_SECONDS:
         LOG.error("stored timer exceeds the maximum duration, refusing to act")
         return 1
-    if current.mode == state_module.MODE_LOCK:
-        _enforce_lock(current, target, dry_run=dry_run)
+    if current.mode in state_module.LOCK_TARGET_MODES:
+        _enforce_kiosk(current, target, dry_run=dry_run)
     else:
         _shutdown_if_active(current, dry_run=dry_run)
     return 0
@@ -533,8 +814,8 @@ def print_status(
         )
     )
     if dry_run:
-        if current.mode == state_module.MODE_LOCK:
-            print("dry-run: would start '%s'" % LOCK_TARGET)
+        if current.mode in state_module.LOCK_TARGET_MODES:
+            print("dry-run: would start '%s'" % _kiosk_target(current.mode))
         else:
             print("dry-run: would run '%s'" % " ".join(POWER_OFF_COMMAND))
     return 0
@@ -575,8 +856,13 @@ def run_forever(
 
     LOG.info("keepmeoutd started (state=%s)", target)
     if not dry_run and state_module.read_state(target) is None and (
-        os.path.exists(_previous_target_path(target)) or lock_target_active()
+        os.path.exists(_previous_target_path(target))
+        or _read_app_owner(target) is not None
+        or lock_target_active()
+        or app_target_active()
     ):
+        if _read_app_owner(target) is not None:
+            _finish_app_mode(target)
         LOG.info("no timer, restoring the normal boot target")
         restore_default_target(target)
 
@@ -587,13 +873,20 @@ def run_forever(
             current = _expire_if_needed(current, target, dry_run=dry_run)
             if current is None:
                 last_attempt = None
-                if not dry_run and os.path.exists(_previous_target_path(target)):
+                if not dry_run and (
+                    os.path.exists(_previous_target_path(target))
+                    or _read_app_owner(target) is not None
+                    or lock_target_active()
+                    or app_target_active()
+                ):
+                    if _read_app_owner(target) is not None:
+                        _finish_app_mode(target)
                     LOG.info("no timer, restoring the normal boot target")
                     restore_default_target(target)
             elif current.duration <= MAX_DURATION_SECONDS:
-                if current.mode == state_module.MODE_LOCK:
+                if current.mode in state_module.LOCK_TARGET_MODES:
                     last_attempt = None
-                    _enforce_lock(current, target, dry_run=dry_run)
+                    _enforce_kiosk(current, target, dry_run=dry_run)
                 else:
                     last_attempt = _shutdown_if_active(
                         current, dry_run=dry_run, last_attempt=last_attempt
@@ -646,7 +939,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--cancel",
         action="store_true",
-        help="clear an armed shutdown timer; active lock timers cannot be cancelled",
+        help="clear an armed shutdown timer; active kiosk timers cannot be cancelled",
     )
     parser.add_argument(
         "--state-file",

@@ -24,7 +24,9 @@ StateDirectory=keepmeout
 StateDirectoryMode=0755
 NoNewPrivileges=yes
 PrivateTmp=yes
-ProtectHome=yes
+# App mode merges the signed-in Desky data back into the invoking user's
+# home, so this privileged service must be able to reach it. The appmode
+# module validates the path, owner and symlink state before every access.
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes

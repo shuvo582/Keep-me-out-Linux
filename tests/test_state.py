@@ -15,11 +15,17 @@ class DurationValidationTests(unittest.TestCase):
             self.assertEqual(state.validate_duration(seconds), seconds)
 
     def test_mode_validation(self):
-        for mode in (state.MODE_SHUTDOWN, state.MODE_LOCK):
+        for mode in (state.MODE_SHUTDOWN, state.MODE_LOCK, state.MODE_APP):
             self.assertEqual(state.validate_mode(mode), mode)
         for mode in ("", "kiosk", None):
             with self.assertRaises(ValueError):
                 state.validate_mode(mode)
+
+    def test_kiosk_modes(self):
+        self.assertEqual(
+            state.LOCK_TARGET_MODES, (state.MODE_LOCK, state.MODE_APP)
+        )
+        self.assertNotIn(state.MODE_SHUTDOWN, state.LOCK_TARGET_MODES)
 
     def test_rejects_more_than_twelve_hours(self):
         self.assertEqual(state.MAX_DURATION_SECONDS, 43200)
@@ -65,6 +71,14 @@ class StateTests(unittest.TestCase):
         loaded = state.read_state(self.path)
         self.assertIsNotNone(loaded)
         self.assertEqual(loaded.mode, state.MODE_LOCK)
+        self.assertEqual(loaded.duration, 600)
+
+    def test_app_mode_round_trip(self):
+        timer = state.create_state(600, now=1000.0, mode=state.MODE_APP)
+        state.write_state(timer, self.path)
+        loaded = state.read_state(self.path)
+        self.assertIsNotNone(loaded)
+        self.assertEqual(loaded.mode, state.MODE_APP)
         self.assertEqual(loaded.duration, 600)
 
     def test_version_one_state_defaults_to_shutdown(self):

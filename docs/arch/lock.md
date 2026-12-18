@@ -56,3 +56,8 @@ This is self-discipline, not a security boundary. An administrator can stop,
 mask or remove the service; GRUB editing, rescue mode, a live USB, disk
 removal, a hard power cut or a BIOS clock change bypass it. The timer uses
 wall-clock time. There is no firmware/bootloader password.
+
+App mode (`docs/arch/app.md`) has its own target but shares the login sweep
+and expiry pattern, and runs Desky inside `bubblewrap`. It is weaker than the lock screen
+because it has an application input surface; the sandbox only closes the
+app's own file, browser and updater paths.

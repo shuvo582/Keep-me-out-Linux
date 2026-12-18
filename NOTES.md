@@ -1,15 +1,23 @@
 # Project Notes (Keep Me Out Linux)
 - **Branch:** main
-- **Current Task:** Phase 2 — lock mode, boot-gate ordering, inhibitor handling, strict cancel rules, and the state-file/pkexec fix.
-- **Blockers:** None
+- **Current Task:** YPT-only app mode — offline kiosk around Desky, seeded
+  from the signed-in user's `shared_preferences.json`, with merge-back.
+- **Blockers:** None in unit tests. Real-machine verification is pending.
 - **Next Steps:**
-  1. Build the `.deb` in CI and install it on a real machine.
-  2. Verify `cage` starts on the target GPU, the PAM session gets a seat, and the lock screen covers all outputs.
-  3. Verify a reboot with an active lock returns to the lock target and a timer expiry restores the display manager.
-  4. Test package removal while locked restores `graphical.target`.
+  1. Build the `.deb` in CI and install it on the real machine.
+  2. Verify Desky starts under `cage`/Wayland with the copied prefs, offline,
+     and that `url_launcher`/the updater cannot open a browser. If a plugin
+     fails under Wayland, set `x11` in `/etc/keepmeout/app-backend` and
+     re-check; X11 delegates to cage's Xwayland outside bwrap.
+  3. Verify the bwrap GPU path (`/dev/dri`, `SupplementaryGroups=render`);
+     fall back to software rendering if needed.
+  4. Verify app arm → reboot → expiry → data merge, and the getty runtime
+     mask/unmask.
+  5. Test package removal while an app timer is armed.
 - **Architecture Index:**
-  - `docs/arch/state.md` — mode/version-2 state, deadline validation.
-  - `docs/arch/daemon.md` — early-boot gate, inhibitor handling, mode dispatch.
-  - `docs/arch/ui.md` — mode selector, strict cancel rules, lock UI.
+  - `docs/arch/state.md` — mode/version-2 state, `MODE_APP`, validation.
+  - `docs/arch/daemon.md` — early-boot gate, app target, owner sidecar.
+  - `docs/arch/ui.md` — mode selector, app preflight, cancel rules.
   - `docs/arch/lock.md` — lock target, cage, PAM, recovery.
+  - `docs/arch/app.md` — YPT kiosk, data bridge, bwrap sandbox.
   - `docs/arch/packaging.md` — `.deb` layout, units, maintainer scripts.

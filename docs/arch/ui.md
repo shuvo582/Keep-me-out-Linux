@@ -17,7 +17,7 @@ through Polkit: the window never writes `/var/lib/keepmeout`.
 | `POLKIT_HELPER` | `ui.py:26` | `pkexec`. |
 | `DAEMON_BINARY` | `ui.py:28` | `keepmeoutd`, the privileged helper. |
 | `PRESETS` | `ui.py:31` | The three timers from `state.DURATION_PRESETS`. |
-| `MODE_OPTIONS` | `ui.py:34` | Shut-down and lock-screen choices. |
+| `MODE_OPTIONS` | `ui.py:34` | Shut-down, lock-screen and YPT-only choices. |
 | `MODE_DESCRIPTIONS` | `ui.py:39` | Description text for each mode. |
 | `run_privileged()` | `ui.py:58` | Runs the helper through `pkexec`. |
 | `KeepMeOutWindow` | `ui.py:77` | The main window. |
@@ -44,9 +44,13 @@ is set.
 ## Cancel rules
 
 - A shutdown timer can be cancelled from the UI or with `--cancel`.
-- An active lock timer cannot be cancelled: the button is disabled and the
-  helper returns exit code 3. Only the deadline unlocks the device.
+- An active kiosk timer (lock or app) cannot be cancelled: the button is
+  disabled and the helper returns exit code 3. Only the deadline unlocks the
+  device.
 - Re-arming is refused while any timer is active (exit code 4).
+- App mode runs `appmode.login_problem()` before `pkexec`; the helper refuses
+  with exit code 5 if Desky is signed out, expired or has no cached profile,
+  or if `/etc/keepmeout/app-backend` is malformed.
 
 ## Lock screen
 

@@ -12,9 +12,12 @@ immediately and again on every boot until the timer runs out. In lock mode
 the machine switches to
 .BR keepmeout-lock.target ,
 a full-screen lock screen with no getty, display manager, SSH or user
-session, and boots back into it until the timer runs out. When the timer
-expires the state is cleared, the normal boot target is restored and the
-machine becomes usable again.
+session, and boots back into it until the timer runs out. In app mode it
+switches to
+.BR keepmeout-app.target ,
+an offline kiosk that runs only the signed-in Desky/YPT application inside a
+private sandbox. When the timer expires the state is cleared, the normal
+boot target is restored and the machine becomes usable again.
 .PP
 Without options the daemon runs forever, which is how the systemd unit runs
 it.
@@ -22,16 +25,17 @@ it.
 .TP
 .B \-\-arm \fISECONDS\fR
 Arm a timer of \fISECONDS\fR seconds. The duration must be between 60 and
-14400 seconds (4 hours). This is the privileged operation the graphical
+43200 seconds (12 hours). This is the privileged operation the graphical
 front end reaches through Polkit.
 .TP
 .BI \-\-mode " MODE"
-What to enforce while the timer is armed: \fBshutdown\fR (the default) or
-\fBlock\fR.
+What to enforce while the timer is armed: \fBshutdown\fR (the default),
+\fBlock\fR, or \fBapp\fR. App mode requires the helper to be started through
+Polkit so it can copy the invoking user's signed-in Desky data.
 .TP
 .B \-\-cancel
-Clear an armed shutdown timer. An active lock timer cannot be cancelled; only
-its deadline unlocks the device.
+Clear an armed shutdown timer. An active lock or app timer cannot be
+cancelled; only its deadline unlocks the device.
 .TP
 .B \-\-once
 Check the state a single time and exit. The service uses this as its
@@ -62,8 +66,25 @@ Enable debug logging.
 The armed timer. Written atomically and re-read on every boot.
 .TP
 .I /var/lib/keepmeout/previous-target
-The systemd target that was active before a lock timer was armed, restored
+The systemd target that was active before a kiosk timer was armed, restored
 when the timer expires.
+.TP
+.I /var/lib/keepmeout/app-owner
+The uid whose Desky data was copied into the YPT kiosk, used to merge the
+offline sessions back at expiry.
+.TP
+.I /var/lib/keepmeout/ypt-home
+The private home of the unprivileged
+.B yptkiosk
+account.
+.TP
+.I /var/lib/keepmeout/ypt-data
+The Desky data copy used by the kiosk; it is bind-mounted into the sandbox and
+merged back when the timer expires.
+.TP
+.I /etc/keepmeout/app-backend
+Root-owned conffile selecting the kiosk display backend: \fBwayland\fR
+(default) or \fBx11\fR (cage Xwayland).
 .SH EXIT STATUS
 .TP
 .B 0
@@ -80,6 +101,11 @@ The timer could not be cancelled because the device is locked.
 .TP
 .B 4
 A timer is already active; it must not be replaced.
+.TP
+.B 5
+App mode was refused because it was not started through Polkit, Desky is
+signed out or expired, no cached profile exists, or the kiosk data could not
+be prepared.
 .SH SEE ALSO
 .BR systemctl (1),
 .BR pkexec (1),

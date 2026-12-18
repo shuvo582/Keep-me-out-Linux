@@ -10,6 +10,16 @@ if ! getent passwd keepmeout >/dev/null; then
         --no-create-home --shell /usr/sbin/nologin keepmeout
 fi
 
+# The YPT kiosk runs as its own account with a private home. The privileged
+# helper copies only the Desky data directory into that home.
+if ! getent passwd yptkiosk >/dev/null; then
+    adduser --system --group --home /var/lib/keepmeout/ypt-home \
+        --no-create-home --shell /usr/sbin/nologin yptkiosk
+fi
+install -d -m 0755 /var/lib/keepmeout
+install -d -o yptkiosk -g yptkiosk -m 0700 /var/lib/keepmeout/ypt-home
+install -d -o yptkiosk -g yptkiosk -m 0700 /var/lib/keepmeout/ypt-data
+
 #DEBHELPER#
 
 exit 0

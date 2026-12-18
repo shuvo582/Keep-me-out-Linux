@@ -30,7 +30,11 @@ MAX_DURATION_SECONDS = 12 * 60 * 60
 MODE_SHUTDOWN = "shutdown"
 #: Boot into the full-screen lock screen instead of powering the machine off.
 MODE_LOCK = "lock"
-VALID_MODES = (MODE_SHUTDOWN, MODE_LOCK)
+#: Boot into a kiosk that runs only one whitelisted application.
+MODE_APP = "app"
+#: Modes enforced through the lock target (everything except shutdown).
+LOCK_TARGET_MODES = (MODE_LOCK, MODE_APP)
+VALID_MODES = (MODE_SHUTDOWN, MODE_LOCK, MODE_APP)
 DEFAULT_MODE = MODE_SHUTDOWN
 
 DEFAULT_STATE_DIR = "/var/lib/keepmeout"

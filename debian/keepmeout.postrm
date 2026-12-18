@@ -8,10 +8,17 @@ if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
     # rather than a broken boot.
     if command -v systemctl >/dev/null 2>&1; then
         current_target="$(systemctl get-default 2>/dev/null || true)"
-        if [ "$current_target" = "keepmeout-lock.target" ]; then
-            systemctl stop keepmeout-lock.target 2>/dev/null || true
-            systemctl set-default graphical.target 2>/dev/null || true
-        fi
+        case "$current_target" in
+            keepmeout-lock.target|keepmeout-app.target)
+                systemctl stop keepmeout-lock.target keepmeout-app.target \
+                    2>/dev/null || true
+                systemctl set-default graphical.target 2>/dev/null || true
+                ;;
+        esac
+        # Remove the runtime getty mask so the next boot has normal logins
+        # even if the package is removed while a kiosk timer is armed.
+        systemctl unmask --runtime getty@.service autovt@.service \
+            serial-getty@.service 2>/dev/null || true
     fi
 fi
 
@@ -22,6 +29,22 @@ if [ "$1" = "purge" ]; then
     if getent group keepmeout >/dev/null; then
         delgroup --system keepmeout || true
     fi
+    # Keep /var/lib/keepmeout/ypt-home: it may still hold an unmerged study
+    # session if the package was purged during an armed app timer.
+    if getent passwd yptkiosk >/dev/null; then
+        deluser --system yptkiosk || true
+    fi
+    if getent group yptkiosk >/dev/null; then
+        delgroup --system yptkiosk || true
+    fi
+    # The kiosk data may still hold an unmerged study session and a session
+    # token. Keep it for root recovery, but never under a reusable service uid.
+    for directory in /var/lib/keepmeout/ypt-data /var/lib/keepmeout/ypt-home; do
+        if [ -d "$directory" ]; then
+            chown -R root:root "$directory" 2>/dev/null || true
+            chmod -R go-rwx "$directory" 2>/dev/null || true
+        fi
+    done
 fi
 
 #DEBHELPER#

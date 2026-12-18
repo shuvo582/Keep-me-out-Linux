@@ -28,11 +28,20 @@ override_dh_auto_install:
 	install -m 0644 packaging/systemd/keepmeout-lock.target debian/keepmeout/usr/lib/systemd/system/keepmeout-lock.target
 	install -m 0644 packaging/systemd/keepmeout-lock-enforce.service debian/keepmeout/usr/lib/systemd/system/keepmeout-lock-enforce.service
 	install -m 0644 packaging/systemd/keepmeout-lock-ui.service debian/keepmeout/usr/lib/systemd/system/keepmeout-lock-ui.service
-	# The lock enforcement script and its PAM session.
+	install -m 0644 packaging/systemd/keepmeout-app.target debian/keepmeout/usr/lib/systemd/system/keepmeout-app.target
+	install -m 0644 packaging/systemd/keepmeout-app-enforce.service debian/keepmeout/usr/lib/systemd/system/keepmeout-app-enforce.service
+	install -m 0644 packaging/systemd/keepmeout-app-ui.service debian/keepmeout/usr/lib/systemd/system/keepmeout-app-ui.service
+	# The lock/app enforcement scripts and the kiosk sandbox.
 	install -d debian/keepmeout/usr/lib/keepmeout
 	install -m 0755 packaging/keepmeout/lock-enforce debian/keepmeout/usr/lib/keepmeout/lock-enforce
+	install -m 0755 packaging/keepmeout/app-enforce debian/keepmeout/usr/lib/keepmeout/app-enforce
+	install -m 0755 packaging/keepmeout/ypt-kiosk debian/keepmeout/usr/lib/keepmeout/ypt-kiosk
 	install -d debian/keepmeout/etc/pam.d
 	install -m 0644 packaging/pam.d/keepmeout-lock debian/keepmeout/etc/pam.d/keepmeout-lock
+	# The display backend for the YPT kiosk. A conffile, so an admin edit
+	# survives upgrades; the kiosk user cannot write it.
+	install -d debian/keepmeout/etc/keepmeout
+	install -m 0644 packaging/keepmeout/app-backend debian/keepmeout/etc/keepmeout/app-backend
 	# The Polkit policy.
 	install -d debian/keepmeout/usr/share/polkit-1/actions
 	install -m 0644 packaging/polkit/org.keepmeout.policy debian/keepmeout/usr/share/polkit-1/actions/org.keepmeout.policy

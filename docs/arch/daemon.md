@@ -18,6 +18,9 @@ mode.
 | --- | --- | --- |
 | `POWER_OFF_COMMAND` | `daemon.py:38` | `systemctl --check-inhibitors=no poweroff`. |
 | `LOCK_TARGET` | `daemon.py:42` | `keepmeout-lock.target`. |
+| `APP_TARGET` | `daemon.py:44` | `keepmeout-app.target`. |
+| `KIOSK_TARGETS` | `daemon.py:46` | Targets that must never be restored as "previous". |
+| `APP_OWNER_FILENAME` | `daemon.py:52` | Uid whose Desky data the kiosk copied. |
 | `POWER_OFF_RETRY_SECONDS` | `daemon.py:53` | Backoff between power-off attempts. |
 | `power_off()` | `daemon.py:81` | Runs the power-off command with a timeout. |
 | `wake_daemon()` | `daemon.py:111` | `systemctl kill -s SIGUSR1`. |
@@ -39,8 +42,17 @@ mode.
 | `keepmeoutd` | The service; runs forever. |
 | `keepmeoutd --once` | Early-boot gate; enforces once and exits. |
 | `keepmeoutd --status` | Print mode and remaining time. |
-| `keepmeoutd --arm SECONDS --mode shutdown\|lock` | Arm and enforce. Privileged. |
-| `keepmeoutd --cancel` | Clear a shutdown timer; active locks refuse. |
+| `keepmeoutd --arm SECONDS --mode shutdown\|lock\|app` | Arm and enforce. Privileged. |
+| `keepmeoutd --cancel` | Clear a shutdown timer; active kiosks refuse. |
+
+## App mode
+
+`--mode app` requires `PKEXEC_UID` and a usable Desky session; the helper
+calls `appmode.prepare_kiosk_home()` before writing the state, records the
+uid in `app-owner`, runtime-masks the getty templates, and starts
+`keepmeout-app.target`. Enforcement calls `app-enforce` on every poll, and
+expiry stops the app, unmasks the gettys and merges the kiosk data back.
+See `docs/arch/app.md`.
 
 ## Boot behaviour
 
