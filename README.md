@@ -19,7 +19,8 @@ returns to the same state.
   full-screen windows: Desky/YPT first, Alt-Tab to LiveMCQ running in
   Waydroid. Desky stays inside the bubblewrap sandbox and uses its real data;
   Waydroid cannot be sandboxed the same way, so this mode is weaker than the
-  lock screen.
+  lock screen. After updating LiveMCQ in Play Store, open it once online in
+  Waydroid so it can refresh its cached UI and offline database before you arm.
 
 ## Features
 

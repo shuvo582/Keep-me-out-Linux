@@ -1,3 +1,23 @@
+keepmeout (0.3.4) unstable; urgency=medium
+
+  * Keep the lock-mode padlock in the study countdown: force the Yaru icon
+    theme, because the invoking user's theme may lack system-lock-screen and
+    fall back to the key-shaped dialog-password icon.
+  * Remove titlebar buttons reliably: replace the CARDINAL-typed xprop hint
+    (which xfwm4 ignores) with kiosk-hints, which writes _MOTIF_WM_HINTS with
+    the type xfwm4 expects.
+  * Fix the stale LiveMCQ UI and offline timeouts: route the launcher through
+    a waydroid shim that force-stops LiveMCQ before launch and puts Android
+    into airplane mode/eth0 down, so the new APK process uses its downloaded
+    offline UI instead of trying the host-cut network.
+  * Log the installed LiveMCQ version to /tmp/keepmeout-study.log and warn in
+    the study-mode description to refresh LiveMCQ's offline data after a Play
+    Store update.
+  * Tests: cover the icon selection, the Waydroid pre-launch hook, the typed
+    motif helper and the study-session wiring.
+
+ -- Shuvo <shuvo582@users.noreply.github.com>  Sat, 19 Dec 2026 18:00:00 +0000
+
 keepmeout (0.3.3) unstable; urgency=medium
 
   * Fix Desky/YPT not starting in the study kiosk: StandardInput=tty makes

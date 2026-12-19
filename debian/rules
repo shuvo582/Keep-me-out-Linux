@@ -44,6 +44,8 @@ override_dh_auto_install:
 	install -m 0755 packaging/keepmeout/desky-kiosk debian/keepmeout/usr/lib/keepmeout/desky-kiosk
 	install -m 0755 packaging/keepmeout/study-keys debian/keepmeout/usr/lib/keepmeout/study-keys
 	install -m 0755 packaging/keepmeout/require-timer debian/keepmeout/usr/lib/keepmeout/require-timer
+	install -m 0755 packaging/keepmeout/study-waydroid debian/keepmeout/usr/lib/keepmeout/study-waydroid
+	install -m 0755 packaging/keepmeout/kiosk-hints debian/keepmeout/usr/lib/keepmeout/kiosk-hints
 	install -d debian/keepmeout/etc/pam.d
 	install -m 0644 packaging/pam.d/keepmeout-lock debian/keepmeout/etc/pam.d/keepmeout-lock
 	# The display backend for the YPT kiosk. A conffile, so an admin edit

@@ -22,6 +22,14 @@ LOG = logging.getLogger("keepmeout-lock-ui")
 #: Countdown update interval.
 TICK_MS = 1000
 
+#: Icon theme that provides the lock-mode padlock. Lock mode reads this from
+#: /etc/gtk-3.0/settings.ini; the study kiosk runs as the invoking user, whose
+#: theme may not contain ``system-lock-screen`` and then falls back to the
+#: key-shaped ``dialog-password`` icon.
+LOCK_ICON_THEME = "Yaru"
+#: Lock icons tried in order; never fall back to the password/key icon first.
+LOCK_ICON_NAMES = ("system-lock-screen", "system-lock-screen-symbolic")
+
 
 def format_remaining(seconds: int) -> str:
     """Format a whole number of seconds as MM:SS or H:MM:SS."""
@@ -145,6 +153,32 @@ def apply_theme(Gtk, Gdk) -> None:
         LOG.debug("could not apply the countdown theme", exc_info=True)
 
 
+def force_lock_icon_theme(Gtk) -> None:
+    """Use the lock-mode icon theme for the countdown window.
+
+    Lock mode runs as ``keepmeout`` and gets Yaru from
+    ``/etc/gtk-3.0/settings.ini``. The study kiosk runs as the invoking user,
+    whose GTK theme may be missing ``system-lock-screen``; it then drew the
+    key-shaped ``dialog-password`` fallback. Selecting Yaru explicitly keeps
+    the same padlock in both modes.
+    """
+    try:
+        settings = Gtk.Settings.get_default()
+        if settings is not None:
+            settings.set_property("gtk-icon-theme-name", LOCK_ICON_THEME)
+    except Exception:  # pragma: no cover - theme selection is best effort
+        LOG.debug("could not select the lock icon theme", exc_info=True)
+
+
+def lock_icon_name(theme) -> str:
+    """Return the best lock icon name available in *theme*."""
+    if theme is not None:
+        for name in LOCK_ICON_NAMES:
+            if theme.has_icon(name):
+                return name
+    return "dialog-password"
+
+
 def _build_window(Gtk, windowed: bool):
     window = Gtk.Window(title="Keep Me Out")
     window.set_decorated(False)
@@ -161,10 +195,7 @@ def _build_window(Gtk, windowed: bool):
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
     window.add(box)
 
-    icon_name = "system-lock-screen"
-    theme = Gtk.IconTheme.get_default()
-    if theme is None or not theme.has_icon(icon_name):
-        icon_name = "dialog-password"
+    icon_name = lock_icon_name(Gtk.IconTheme.get_default())
     icon = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.DIALOG)
     icon.set_pixel_size(160)
     box.pack_start(icon, True, True, 0)
@@ -229,6 +260,7 @@ def main(argv: Optional[list] = None) -> int:
     gi.require_version("Gdk", "3.0")
     from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
+    force_lock_icon_theme(Gtk)
     apply_theme(Gtk, Gdk)
     window, headline, detail = _build_window(Gtk, args.windowed)
 

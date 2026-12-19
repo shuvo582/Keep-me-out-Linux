@@ -1,0 +1,50 @@
+#!/bin/sh
+# Pre-launch hook for the study kiosk's Waydroid launcher.
+#
+# study-session puts a ``waydroid`` symlink to this script at the front of
+# PATH before it starts the externally configured launcher (waydroid-x11).
+# The launcher still starts the session and waits for Android; this hook only
+# intercepts ``app launch`` so LiveMCQ starts as a fresh process on a genuinely
+# offline Android:
+#
+#   * am force-stop makes Play Store updates actually take effect; otherwise
+#     the launcher can bring an older LiveMCQ task to the front.
+#   * airplane mode plus eth0 down makes connectivity_plus report no network,
+#     so LiveMCQ uses its downloaded offline UI instead of timing out against
+#     the host-cut network.
+set -u
+
+REAL_WAYDROID=/usr/bin/waydroid
+LOG=/tmp/keepmeout-study.log
+
+
+log() {
+    printf 'study-waydroid: %s\n' "$*" >>"$LOG" 2>/dev/null || true
+}
+
+
+prepare() {
+    package=${1:-com.livemcq.livemcq}
+    log "preparing $package"
+    "$REAL_WAYDROID" shell am force-stop "$package" >>"$LOG" 2>&1 \
+        || log "force-stop failed"
+    "$REAL_WAYDROID" shell cmd connectivity airplane-mode enable \
+        >>"$LOG" 2>&1 || true
+    "$REAL_WAYDROID" shell svc wifi disable >>"$LOG" 2>&1 || true
+    "$REAL_WAYDROID" shell svc data disable >>"$LOG" 2>&1 || true
+    for iface in eth0 wlan0; do
+        "$REAL_WAYDROID" shell ip link set "$iface" down >>"$LOG" 2>&1 \
+            || "$REAL_WAYDROID" shell su 0 ip link set "$iface" down \
+                >>"$LOG" 2>&1 || true
+    done
+    version=$("$REAL_WAYDROID" shell dumpsys package "$package" 2>/dev/null \
+        | sed -n 's/.*versionName=//p' | head -n 1)
+    log "installed version: ${version:-unknown}"
+}
+
+
+if [ "${1:-}" = "app" ] && [ "${2:-}" = "launch" ]; then
+    prepare "${3:-com.livemcq.livemcq}"
+fi
+
+exec "$REAL_WAYDROID" "$@"

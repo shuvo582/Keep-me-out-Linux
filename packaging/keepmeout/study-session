@@ -18,6 +18,19 @@ export GDK_BACKEND=x11
 export NO_AT_BRIDGE=1
 export GSETTINGS_BACKEND=memory
 
+# Put the pre-launch hook in front of the real waydroid command. The launcher
+# still starts the session and waits for Android, but `waydroid app launch`
+# runs the hook first: force-stop LiveMCQ so a Play Store update is actually
+# loaded, and put Android offline so the app uses its downloaded offline UI
+# instead of timing out against the host-cut network.
+if [ -x /usr/lib/keepmeout/study-waydroid ]; then
+    shim_dir="$XDG_RUNTIME_DIR/keepmeout-study-bin"
+    mkdir -p "$shim_dir"
+    ln -sf /usr/lib/keepmeout/study-waydroid "$shim_dir/waydroid"
+    PATH="$shim_dir:${PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}"
+    export PATH
+fi
+
 echo "study-session: starting as uid $uid on ${DISPLAY:-<no display>}"
 
 # Drop a stale Waydroid Wayland socket left by an earlier cage instance.
@@ -121,8 +134,11 @@ fi
     while :; do
         for id in $(wmctrl -l 2>/dev/null | awk '{print $1}'); do
             wmctrl -i -r "$id" -b add,fullscreen >/dev/null 2>&1 || true
-            xprop -id "$id" -f _MOTIF_WM_HINTS 32c \
-                -set _MOTIF_WM_HINTS 2,0,0,0,0 >/dev/null 2>&1 || true
+            # xfwm4 ignores xprop's CARDINAL-typed _MOTIF_WM_HINTS; use the
+            # helper that writes the property with the _MOTIF_WM_HINTS type.
+            if [ -x /usr/lib/keepmeout/kiosk-hints ]; then
+                /usr/lib/keepmeout/kiosk-hints "$id" >/dev/null 2>&1 || true
+            fi
         done
         sleep 2
     done

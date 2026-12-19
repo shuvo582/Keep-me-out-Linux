@@ -59,6 +59,11 @@ is set.
 close requests and consumes key presses. It is only a display; the lock
 target and the absence of login services are the actual enforcement.
 
+The countdown forces the Yaru icon theme before building the window. Lock mode
+gets Yaru from `/etc/gtk-3.0/settings.ini`, but the study kiosk runs as the
+invoking user whose theme may lack `system-lock-screen`; without the explicit
+theme it fell back to the key-shaped `dialog-password` icon.
+
 ## Arming rules
 
 - No preset is selected on open; Start stays disabled until a duration is

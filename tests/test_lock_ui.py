@@ -37,5 +37,31 @@ class StatusTests(unittest.TestCase):
         self.assertIn("12:34", text)
 
 
+class LockIconTests(unittest.TestCase):
+    class Theme:
+        def __init__(self, names):
+            self.names = set(names)
+
+        def has_icon(self, name):
+            return name in self.names
+
+    def test_prefers_the_padlock(self):
+        theme = self.Theme(
+            {"system-lock-screen", "system-lock-screen-symbolic", "dialog-password"}
+        )
+        self.assertEqual(lock_ui.lock_icon_name(theme), "system-lock-screen")
+
+    def test_symbolic_lock_is_better_than_the_key(self):
+        theme = self.Theme({"system-lock-screen-symbolic", "dialog-password"})
+        self.assertEqual(lock_ui.lock_icon_name(theme), "system-lock-screen-symbolic")
+
+    def test_key_is_only_the_last_resort(self):
+        self.assertEqual(
+            lock_ui.lock_icon_name(self.Theme({"dialog-password"})),
+            "dialog-password",
+        )
+        self.assertEqual(lock_ui.lock_icon_name(None), "dialog-password")
+
+
 if __name__ == "__main__":
     unittest.main()

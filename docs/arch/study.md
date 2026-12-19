@@ -43,6 +43,23 @@ arm and every boot re-arm, and removes it when the timer ends.
 4. Expiry stops the UI unit, unmasks gettys, removes the drop-in and restores
    the previous target.
 
+## LiveMCQ launch
+
+`study-session` puts a `waydroid` symlink to `study-waydroid` at the front of
+`PATH` before starting the configured launcher. The launcher still starts the
+session and waits for Android; the shim intercepts `waydroid app launch` and:
+
+- `am force-stop com.livemcq.livemcq`, so a Play Store update is actually
+  loaded instead of bringing an older task to the front;
+- enables airplane mode, disables Wi-Fi/data and sets `eth0` down, so
+  `connectivity_plus` reports no network and LiveMCQ uses its downloaded
+  offline UI instead of timing out against the host-cut network;
+- logs `versionName` to `/tmp/keepmeout-study.log` for diagnosis.
+
+The cached UI and offline database are not part of the APK update. After a
+Play Store update, open LiveMCQ online in Waydroid once and let it refresh
+before arming; otherwise the kiosk can only show the older cache.
+
 ## Verified facts
 
 - LiveMCQ cold-starts and renders **offline** (`Displayed +53s`), so the
@@ -73,9 +90,13 @@ arm and every boot re-arm, and removes it when the timer ends.
   clock never reads the root-only state. It is a normal managed window (no
   skip-taskbar/skip-pager/always-on-top hints) so xfwm4's Alt-Tab can reach
   it again after switching to YPT or LiveMCQ.
-- The session loop sets `_NET_WM_STATE_FULLSCREEN` and clears
-  `_MOTIF_WM_HINTS` on every window every 2 s, so no titlebar, minimize,
-  maximize or close button exists.
+- The session loop sets `_NET_WM_STATE_FULLSCREEN` and runs `kiosk-hints` on
+  every window every 2 s, so no titlebar, minimize, maximize or close button
+  exists. `kiosk-hints` writes `_MOTIF_WM_HINTS` with the property type
+  xfwm4 expects; `xprop -f ... 32c -set` writes CARDINAL and xfwm4 ignores it.
+- The countdown forces the Yaru icon theme, so mode 4 keeps the same padlock
+  as lock mode instead of falling back to the key-shaped
+  `dialog-password` icon when the user's theme lacks `system-lock-screen`.
 - `study-keys` grabs Alt+F4/F9/F10/Space on the root window; Alt+Tab is left to
   xfwm4.
 

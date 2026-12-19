@@ -59,7 +59,9 @@ MODE_DESCRIPTIONS = {
         "Pick a timer. The machine boots into an offline study kiosk with two "
         "windows: Desky/YPT first, Alt-Tab to LiveMCQ in Waydroid. No network, "
         "no terminal, no desktop. Desky stays sandboxed; Waydroid cannot be "
-        "sandboxed the same way, and this mode is weaker than Lock screen."
+        "sandboxed the same way, and this mode is weaker than Lock screen. "
+        "After updating LiveMCQ in Play Store, open it once online in Waydroid "
+        "so it can refresh its cached UI and offline data before you arm."
     ),
 }
 

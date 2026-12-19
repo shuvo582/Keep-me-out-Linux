@@ -1,0 +1,35 @@
+#!/usr/bin/python3
+"""Remove window-manager decorations from kiosk windows.
+
+xfwm4 only accepts ``_MOTIF_WM_HINTS`` when the property type is
+``_MOTIF_WM_HINTS`` itself. ``xprop -f _MOTIF_WM_HINTS 32c -set ...`` writes
+the property as ``CARDINAL``, so xfwm4 ignores it and the minimize, maximize
+and close buttons stay visible.
+
+Usage: kiosk-hints WINDOW-ID [WINDOW-ID ...]
+"""
+
+import sys
+
+from Xlib import display
+
+
+def main(argv):
+    if not argv:
+        print("usage: kiosk-hints WINDOW-ID ...", file=sys.stderr)
+        return 2
+    connection = display.Display()
+    motif = connection.intern_atom("_MOTIF_WM_HINTS")
+    for value in argv:
+        try:
+            window = connection.create_resource_object("window", int(value, 0))
+            # flags=2 (decorations), decorations=0, the rest unused.
+            window.change_property(motif, motif, 32, [2, 0, 0, 0, 0])
+        except Exception as exc:  # keep one bad id from stopping the loop
+            print("kiosk-hints: %s: %s" % (value, exc), file=sys.stderr)
+    connection.sync()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
