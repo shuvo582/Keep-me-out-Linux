@@ -70,6 +70,8 @@ STUDY_READY_MARKER = "/run/user/%d/keepmeout-study-ready"
 STUDY_READY_TIMEOUT_SECONDS = 90
 #: Sidecar recording when the study target was started.
 STUDY_STARTED_FILENAME = "study-started-at"
+#: Kernel boot id, so a reboot does not look like a stalled kiosk.
+BOOT_ID_FILE = "/proc/sys/kernel/random/boot_id"
 #: Sidecar marking that the study kiosk fell back to the lock screen.
 STUDY_FALLBACK_FILENAME = "study-fallback"
 #: Units masked at runtime so logind cannot spawn a getty during app mode.
@@ -568,22 +570,33 @@ def _study_started_path(state_file: str) -> str:
     )
 
 
+def current_boot_id() -> str:
+    """Return this boot's kernel id, or an empty string when unreadable."""
+    try:
+        with open(BOOT_ID_FILE, "r", encoding="utf-8") as handle:
+            return handle.read().strip()
+    except OSError:
+        return ""
+
+
 def _write_study_started(state_file: str, now: Optional[float] = None) -> None:
-    """Record when the study kiosk target was started."""
+    """Record when the study kiosk target was started, and on which boot."""
     path = _study_started_path(state_file)
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
-            handle.write("%d\n" % int(time.time() if now is None else now))
+            handle.write("%d\n%s\n" % (int(time.time() if now is None else now), current_boot_id()))
         os.chmod(path, 0o644)
     except OSError as exc:
         LOG.debug("could not record the study kiosk start time: %s", exc)
 
 
-def _read_study_started(state_file: str) -> Optional[float]:
+def _read_study_started(state_file: str):
+    """Return ``(timestamp, boot_id)`` or ``None`` when unreadable."""
     try:
         with open(_study_started_path(state_file), "r", encoding="utf-8") as handle:
-            return float(handle.read().split()[0])
+            lines = handle.read().split()
+        return float(lines[0]), (lines[1] if len(lines) > 1 else "")
     except (OSError, ValueError, IndexError):
         return None
 
@@ -669,19 +682,47 @@ def _study_fall_back(uid: int, state_file: str, reason: str) -> None:
     _clear_study_started(state_file)
 
 
+def study_stalled(
+    started_at: float,
+    boot_id: str,
+    ready: bool,
+    failed: bool,
+    now: Optional[float] = None,
+    current_boot: Optional[str] = None,
+    timeout: float = STUDY_READY_TIMEOUT_SECONDS,
+):
+    """Return a fallback reason for the study kiosk, or ``None`` to keep it."""
+    boot = current_boot_id() if current_boot is None else current_boot
+    if boot_id != boot:
+        return None  # first poll after a reboot: give this boot its timeout
+    if ready:
+        return None
+    if failed:
+        return "service failed"
+    current = time.time() if now is None else now
+    if current - started_at > timeout:
+        return "did not render in time"
+    return None
+
+
 def _maybe_fall_back_study(uid: int, state_file: str) -> None:
     """Fall back when the study kiosk is active but never rendered."""
     started = _read_study_started(state_file)
     if started is None:
         _write_study_started(state_file)
         return
-    if _study_ready(uid):
+    started_at, boot_id = started
+    if boot_id != current_boot_id():
+        _write_study_started(state_file)
         return
-    if _study_ui_failed():
-        _study_fall_back(uid, state_file, "service failed")
-        return
-    if time.time() - started > STUDY_READY_TIMEOUT_SECONDS:
-        _study_fall_back(uid, state_file, "did not render in time")
+    reason = study_stalled(
+        started_at,
+        boot_id,
+        _study_ready(uid),
+        _study_ui_failed(),
+    )
+    if reason:
+        _study_fall_back(uid, state_file, reason)
 
 
 def _finish_study_mode(state_file: str) -> None:

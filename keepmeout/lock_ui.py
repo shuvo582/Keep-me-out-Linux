@@ -71,21 +71,69 @@ def deadline_from_file(path: str):
     return SimpleNamespace(deadline=deadline, remaining_seconds=remaining_seconds)
 
 
-#: Dark countdown theme. Applied explicitly so the screen never comes up white
-#: when the system GTK theme is light or when no theme is configured at all.
-DARK_CSS = b"""
-window, window.background, box { background-color: #0d0d0d; }
-label { color: #f2f2f2; }
-"""
+#: Fallback pair when the theme cannot be read (never pure black/white).
+FALLBACK_BG = (10, 10, 10)
+FALLBACK_FG = (230, 230, 230)
+
+
+def invert_colour(rgb) -> tuple:
+    """Return the inverted RGB triple (255 - each channel)."""
+    red, green, blue = rgb[:3]
+    return (255 - int(red), 255 - int(green), 255 - int(blue))
+
+
+def theme_colours(Gtk) -> tuple:
+    """Return (background, foreground) for the countdown.
+
+    The lock screen is the visual inverse of the light theme: the theme's
+    window background becomes the text colour and vice versa. A theme that is
+    already dark is not inverted into a light screen; the fallback dark pair is
+    used instead.
+    """
+    try:
+        window = Gtk.Window()
+        label = Gtk.Label(label="x")
+        background = window.get_style_context().get_background_color(
+            Gtk.StateFlags.NORMAL
+        )
+        foreground = label.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        if background.alpha <= 0.01:
+            raise ValueError("transparent background")
+        light_bg = tuple(
+            round(channel * 255)
+            for channel in (background.red, background.green, background.blue)
+        )
+        light_fg = tuple(
+            round(channel * 255)
+            for channel in (foreground.red, foreground.green, foreground.blue)
+        )
+        dark_bg = invert_colour(light_bg)
+        dark_fg = invert_colour(light_fg)
+        if sum(dark_bg) >= sum(dark_fg):
+            raise ValueError("theme is already dark")
+        return dark_bg, dark_fg
+    except Exception:  # pragma: no cover - theme probing is best effort
+        LOG.debug("using fallback countdown colours", exc_info=True)
+        return FALLBACK_BG, FALLBACK_FG
+
+
+def build_css(background, foreground) -> bytes:
+    """Return the stylesheet for the inverted pair."""
+    return (
+        "window, window.background, box { background-color: #%02x%02x%02x; }\n"
+        "label { color: #%02x%02x%02x; }\n"
+        % (background + foreground)
+    ).encode("ascii")
 
 
 def apply_theme(Gtk, Gdk) -> None:
-    """Force the dark countdown theme on the default screen."""
+    """Force the inverted (dark) countdown theme on the default screen."""
     if os.environ.get("KEEPMEOUT_LIGHT") == "1":
         return
     try:
+        background, foreground = theme_colours(Gtk)
         provider = Gtk.CssProvider()
-        provider.load_from_data(DARK_CSS)
+        provider.load_from_data(build_css(background, foreground))
         screen = Gdk.Screen.get_default()
         if screen is not None:
             Gtk.StyleContext.add_provider_for_screen(
@@ -94,7 +142,7 @@ def apply_theme(Gtk, Gdk) -> None:
                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
             )
     except Exception:  # pragma: no cover - cosmetic only
-        LOG.debug("could not apply the dark countdown theme", exc_info=True)
+        LOG.debug("could not apply the countdown theme", exc_info=True)
 
 
 def _build_window(Gtk, windowed: bool):
@@ -178,6 +226,7 @@ def main(argv: Optional[list] = None) -> int:
     import gi
 
     gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
     from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
     apply_theme(Gtk, Gdk)

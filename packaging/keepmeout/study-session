@@ -49,6 +49,23 @@ echo "study-session: launcher $launcher"
 
 xsetroot -solid black 2>/dev/null || true
 
+# Hardcoded warmth for this X server: every kiosk window (YPT, LiveMCQ and the
+# countdown) renders at 3140 K. Re-applied periodically in case a client
+# resets the gamma ramp.
+STUDY_TEMPERATURE=3140
+if [ -x /usr/bin/xsct ]; then
+    /usr/bin/xsct "$STUDY_TEMPERATURE" >/dev/null 2>&1 || true
+    (
+        while :; do
+            sleep 60
+            /usr/bin/xsct "$STUDY_TEMPERATURE" >/dev/null 2>&1 || true
+        done
+    ) &
+    echo "study-session: temperature ${STUDY_TEMPERATURE}K applied"
+else
+    echo "study-session: xsct missing; colour temperature not applied"
+fi
+
 # No kiosk screen exists without an armed timer.
 rm -f "$XDG_RUNTIME_DIR/keepmeout-study-ready"
 

@@ -78,3 +78,15 @@ arm and every boot re-arm, and removes it when the timer ends.
   window exists. keepmeoutd falls back to the lock countdown if the marker is
   missing after 90 s or the unit failed, and records `study-fallback` so later
   boots use the lock screen directly.
+
+## Warm screen
+
+`study-session` hardcodes `STUDY_TEMPERATURE=3140` and runs `/usr/bin/xsct` at
+start and every 60 s, so the whole kiosk X server (YPT, LiveMCQ, countdown) is
+warm. The standalone lock target runs cage on DRM, where xsct cannot apply.
+
+## Reboots
+
+`study-started-at` stores the epoch *and* the kernel boot id. After a reboot
+the id differs, so the daemon gives the kiosk a fresh 90 s instead of treating
+the missing `/run/user` marker as a failure. The deadline itself never changes.
