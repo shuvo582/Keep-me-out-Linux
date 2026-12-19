@@ -73,20 +73,27 @@ arm and every boot re-arm, and removes it when the timer ends.
 ## Safety
 
 - Every kiosk unit has `ExecStartPre=+/usr/lib/keepmeout/require-timer MODE`;
-  a screen cannot start without a matching, unexpired timer.
+  a screen cannot start without a matching, unexpired timer. The one
+  exception is the lock screen under an armed **study** timer when the
+  `study-fallback` marker exists, so the fallback is visible instead of blank.
 - `study-session` writes `/run/user/<uid>/keepmeout-study-ready` once the YPT
-  window exists. keepmeoutd falls back to the lock countdown if the marker is
-  missing after 90 s or the unit failed, and records `study-fallback` so later
-  boots use the lock screen directly.
+  *or* countdown window is on screen. keepmeoutd falls back to the lock
+  countdown if neither exists after 90 s or the unit failed, and records
+  `study-fallback` so later boots use the lock screen directly.
 
 ## Warm screen
 
 `study-session` hardcodes `STUDY_TEMPERATURE=3140` and runs `/usr/bin/xsct` at
 start and every 60 s, so the whole kiosk X server (YPT, LiveMCQ, countdown) is
-warm. The standalone lock target runs cage on DRM, where xsct cannot apply.
+warm. The same loop runs `xset s off -dpms s noblank` so the kiosk output never
+blanks on its own. The standalone lock target runs cage on DRM, where xsct
+cannot apply.
 
 ## Reboots
 
 `study-started-at` stores the epoch *and* the kernel boot id. After a reboot
 the id differs, so the daemon gives the kiosk a fresh 90 s instead of treating
 the missing `/run/user` marker as a failure. The deadline itself never changes.
+`keepmeout-study-ui.service` is ordered after `keepmeoutd.service` so the
+runtime `User=` drop-in and `/run/keepmeout/study-deadline` exist before the
+kiosk session starts.

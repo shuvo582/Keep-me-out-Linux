@@ -1,3 +1,20 @@
+keepmeout (0.3.1) unstable; urgency=medium
+
+  * Fix the study-mode black screen: when the kiosk could not render, the
+    fallback started the lock target while the armed mode was still study, so
+    require-timer rejected the lock screen and the VT stayed blank until the
+    deadline (including every reboot). The lock screen may now start under a
+    study timer when the study-fallback marker exists.
+  * Start keepmeout-study-ui after keepmeoutd, so the runtime User= drop-in
+    and /run/keepmeout/study-deadline exist before the kiosk session starts.
+  * Treat the countdown window as rendered, so a slow Desky cold start no
+    longer triggers the fallback.
+  * Disable the X screen saver and DPMS in the study kiosk so the output
+    cannot blank during the timer.
+  * Tests: cover the study-to-lock fallback gate.
+
+ -- Shuvo <shuvo582@users.noreply.github.com>  Sat, 19 Dec 2026 16:16:31 +0000
+
 keepmeout (0.3.0) unstable; urgency=medium
 
   * Add the YPT + LiveMCQ study kiosk mode: one offline X session on tty1

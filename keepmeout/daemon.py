@@ -72,8 +72,6 @@ STUDY_READY_TIMEOUT_SECONDS = 90
 STUDY_STARTED_FILENAME = "study-started-at"
 #: Kernel boot id, so a reboot does not look like a stalled kiosk.
 BOOT_ID_FILE = "/proc/sys/kernel/random/boot_id"
-#: Sidecar marking that the study kiosk fell back to the lock screen.
-STUDY_FALLBACK_FILENAME = "study-fallback"
 #: Units masked at runtime so logind cannot spawn a getty during app mode.
 GETTY_UNITS = ("getty@.service", "autovt@.service", "serial-getty@.service")
 #: How long to wait for systemd to reach a usable state before acting.
@@ -641,9 +639,7 @@ def _study_ui_failed() -> bool:
 
 
 def _study_fallback_path(state_file: str) -> str:
-    return os.path.join(
-        os.path.dirname(os.path.abspath(state_file)), STUDY_FALLBACK_FILENAME
-    )
+    return state_module.study_fallback_path(state_file)
 
 
 def _study_fallback_active(state_file: str) -> bool:

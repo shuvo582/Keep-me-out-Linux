@@ -49,22 +49,36 @@ echo "study-session: launcher $launcher"
 
 xsetroot -solid black 2>/dev/null || true
 
+# Never let the kiosk output blank on its own: a black screen would look like
+# a frozen machine for the whole timer. Re-applied with the colour loop below
+# in case an application changes the server's screen-saver settings.
+if command -v xset >/dev/null 2>&1; then
+    xset s off -dpms s noblank >/dev/null 2>&1 || true
+    echo "study-session: screen saver and DPMS disabled"
+fi
+
 # Hardcoded warmth for this X server: every kiosk window (YPT, LiveMCQ and the
 # countdown) renders at 3140 K. Re-applied periodically in case a client
-# resets the gamma ramp.
+# resets the gamma ramp. The same loop re-applies "never blank" because a
+# client may also change the server's screen-saver settings.
 STUDY_TEMPERATURE=3140
 if [ -x /usr/bin/xsct ]; then
     /usr/bin/xsct "$STUDY_TEMPERATURE" >/dev/null 2>&1 || true
-    (
-        while :; do
-            sleep 60
-            /usr/bin/xsct "$STUDY_TEMPERATURE" >/dev/null 2>&1 || true
-        done
-    ) &
     echo "study-session: temperature ${STUDY_TEMPERATURE}K applied"
 else
     echo "study-session: xsct missing; colour temperature not applied"
 fi
+(
+    while :; do
+        sleep 60
+        if [ -x /usr/bin/xsct ]; then
+            /usr/bin/xsct "$STUDY_TEMPERATURE" >/dev/null 2>&1 || true
+        fi
+        if command -v xset >/dev/null 2>&1; then
+            xset s off -dpms s noblank >/dev/null 2>&1 || true
+        fi
+    done
+) &
 
 # No kiosk screen exists without an armed timer.
 rm -f "$XDG_RUNTIME_DIR/keepmeout-study-ready"
@@ -117,14 +131,27 @@ fi
 # cage maps its window when Android is ready and takes focus. Keep returning
 # focus to Desky while the Android window does not exist yet, then re-assert
 # YPT once, and stop so Alt-Tab is not fought.
+#
+# The ready marker means "the kiosk rendered something the user can see", not
+# "YPT finished loading". The countdown window is up within seconds, so its
+# presence keeps the daemon from falling back to the lock screen just because
+# Desky is still cold-starting on a slow machine.
 (
+    ready=0
     i=0
     while [ "$i" -lt 60 ]; do
         sleep 2
-        if wmctrl -l 2>/dev/null | grep -q "YPT Linux"; then
+        windows=$(wmctrl -l 2>/dev/null || true)
+        if printf '%s\n' "$windows" | grep -q "YPT Linux"; then
             touch "$XDG_RUNTIME_DIR/keepmeout-study-ready" 2>/dev/null || true
-            echo "study-session: ready marker written"
+            [ "$ready" -eq 1 ] || echo "study-session: ready marker written (YPT)"
             break
+        fi
+        if [ "$ready" -eq 0 ] &&
+            printf '%s\n' "$windows" | grep -q "Keep Me Out"; then
+            touch "$XDG_RUNTIME_DIR/keepmeout-study-ready" 2>/dev/null || true
+            echo "study-session: ready marker written (countdown)"
+            ready=1
         fi
         wmctrl -a "YPT Linux" >/dev/null 2>&1 || true
         i=$((i + 1))

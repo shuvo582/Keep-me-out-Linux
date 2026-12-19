@@ -2,7 +2,7 @@
 Description=Keep Me Out study kiosk session (YPT + LiveMCQ)
 Documentation=man:keepmeoutd(8)
 Requires=keepmeout-study-enforce.service
-After=keepmeout-study-enforce.service waydroid-container.service
+After=keepmeout-study-enforce.service waydroid-container.service keepmeoutd.service
 StartLimitIntervalSec=0
 
 [Service]

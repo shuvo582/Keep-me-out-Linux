@@ -7,9 +7,15 @@ Installed as ``/usr/lib/keepmeout/require-timer`` and used as an
 show a kiosk screen with no deadline at all - the only way out is then a
 reboot, which re-arms the same state again.
 """
+import os
 import sys
 
 from keepmeout import state
+
+
+def _study_fell_back() -> bool:
+    """Return whether the study kiosk handed over to the lock screen."""
+    return os.path.exists(state.study_fallback_path())
 
 
 def main(argv):
@@ -26,7 +32,16 @@ def main(argv):
         print("keepmeout: refusing to start a kiosk with no timer armed",
               file=sys.stderr)
         return 1
-    if current.mode != wanted:
+    # A study kiosk that could not render is replaced by the lock countdown,
+    # so the lock screen may run while the study timer stays armed.
+    if (
+        current.mode != wanted
+        and not (
+            wanted == state.MODE_LOCK
+            and current.mode == state.MODE_STUDY
+            and _study_fell_back()
+        )
+    ):
         print(
             "keepmeout: armed timer is for %r, not %r" % (current.mode, wanted),
             file=sys.stderr,

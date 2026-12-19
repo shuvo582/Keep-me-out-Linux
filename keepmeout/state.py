@@ -42,6 +42,8 @@ DEFAULT_MODE = MODE_SHUTDOWN
 DEFAULT_STATE_DIR = "/var/lib/keepmeout"
 STATE_FILENAME = "state.json"
 STATE_DIR_ENV = "KEEPMEOUT_STATE_DIR"
+#: Sidecar marking that the study kiosk fell back to the lock screen.
+STUDY_FALLBACK_FILENAME = "study-fallback"
 
 #: Selectable presets, in seconds, matching the feature request.
 DURATION_PRESETS = (
@@ -59,6 +61,12 @@ def state_dir() -> str:
 def state_path(directory: Optional[str] = None) -> str:
     """Full path of the state file inside *directory* (default: :func:`state_dir`)."""
     return os.path.join(directory or state_dir(), STATE_FILENAME)
+
+
+def study_fallback_path(state_file: Optional[str] = None) -> str:
+    """Return the fallback marker that sits next to the state file."""
+    base = os.path.dirname(os.path.abspath(state_file or state_path()))
+    return os.path.join(base, STUDY_FALLBACK_FILENAME)
 
 
 def validate_duration(seconds: Any) -> int:
