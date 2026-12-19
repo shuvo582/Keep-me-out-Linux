@@ -1,0 +1,34 @@
+"""Regression guards for the shipped systemd units."""
+
+import os
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+UNITS = os.path.join(ROOT, "packaging", "systemd")
+
+
+def read_unit(name):
+    with open(os.path.join(UNITS, name), encoding="utf-8") as handle:
+        return handle.read()
+
+
+class StudyUnitTests(unittest.TestCase):
+    def test_stdin_is_the_virtual_console(self):
+        # Xorg.wrap checks fds 0-2 for a character device with major 4 and
+        # otherwise refuses with "Only console users are allowed to run the
+        # X server". TTYPath alone leaves stdin on /dev/null.
+        unit = read_unit("keepmeout-study-ui.service")
+        self.assertIn("TTYPath=/dev/tty1", unit)
+        self.assertIn("StandardInput=tty", unit)
+
+    def test_starts_after_the_daemon_wrote_its_run_files(self):
+        # The User= drop-in and study-deadline live in /run and are recreated
+        # by keepmeoutd on every boot.
+        unit = read_unit("keepmeout-study-ui.service")
+        self.assertIn("After=", unit)
+        after = [line for line in unit.splitlines() if line.startswith("After=")]
+        self.assertTrue(any("keepmeoutd.service" in line for line in after))
+
+
+if __name__ == "__main__":
+    unittest.main()

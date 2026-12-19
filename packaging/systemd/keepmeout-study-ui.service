@@ -13,6 +13,11 @@ Type=simple
 User=keepmeout
 PAMName=keepmeout-lock
 TTYPath=/dev/tty1
+# Xorg.wrap only starts the server when stdin is a virtual console: it checks
+# fds 0-2 for a character device with major 4. Without this, Xorg refuses with
+# "Only console users are allowed to run the X server" and the kiosk never
+# renders (the timer then falls back to the lock screen).
+StandardInput=tty
 TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes

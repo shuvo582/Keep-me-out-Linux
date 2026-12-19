@@ -1,3 +1,13 @@
+keepmeout (0.3.2) unstable; urgency=medium
+
+  * Fix the study kiosk never starting its X server: keepmeout-study-ui set
+    TTYPath=/dev/tty1 but not StandardInput=tty, so Xorg.wrap saw /dev/null on
+    stdin and refused with "Only console users are allowed to run the X
+    server". Every retry failed and the timer fell back to the lock screen.
+  * Tests: guard the study unit's stdin/TTY wiring and boot ordering.
+
+ -- Shuvo <shuvo582@users.noreply.github.com>  Sat, 19 Dec 2026 16:35:30 +0000
+
 keepmeout (0.3.1) unstable; urgency=medium
 
   * Fix the study-mode black screen: when the kiosk could not render, the

@@ -55,7 +55,10 @@ arm and every boot re-arm, and removes it when the timer ends.
 - YPT + LiveMCQ together use ~1.1 GB free on this machine.
 - The kiosk X server must run as the kiosk user: `ypt-kiosk` refuses an X
   socket owned by another uid, and Xorg refuses non-console users, so the PAM
-  session plus `chvt 1` in the unit is what makes it work.
+  session plus `chvt 1` in the unit is what makes it work. `Xorg.wrap` only
+  looks at fds 0-2, so the unit must also set `StandardInput=tty`;
+  `TTYPath=/dev/tty1` alone leaves stdin on `/dev/null` and Xorg refuses with
+  "Only console users are allowed to run the X server".
 - Two X servers on one GPU: the second one takes DRM master and the first
   loses DRI3, so cage on the desktop fails until the spare Xorg is stopped.
 
