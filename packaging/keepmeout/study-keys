@@ -12,8 +12,8 @@ COMBOS = (("Alt_L", "F4"), ("Alt_L", "F9"), ("Alt_L", "F10"), ("Alt_L", "space")
 
 
 def main():
-    screen = display.Display().screen()
-    connection = screen.root.display
+    connection = display.Display()
+    screen = connection.screen()
     for mod, key in COMBOS:
         modifier = connection.keysym_to_keycode(XK.string_to_keysym(mod))
         keycode = connection.keysym_to_keycode(XK.string_to_keysym(key))
@@ -36,3 +36,6 @@ if __name__ == "__main__":
         sys.exit(main())
     except KeyboardInterrupt:
         sys.exit(0)
+    except Exception as exc:  # keep a grab failure out of the crash reporter
+        print("study-keys: %s" % exc, file=sys.stderr)
+        sys.exit(1)

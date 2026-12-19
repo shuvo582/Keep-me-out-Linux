@@ -59,6 +59,10 @@ arm and every boot re-arm, and removes it when the timer ends.
   looks at fds 0-2, so the unit must also set `StandardInput=tty`;
   `TTYPath=/dev/tty1` alone leaves stdin on `/dev/null` and Xorg refuses with
   "Only console users are allowed to run the X server".
+- `StandardInput=tty` makes systemd keep `CAP_WAKE_ALARM` on the service. A
+  non-setuid `bwrap` refuses to run while any capability is held ("Unexpected
+  capabilities but not setuid"), so the same unit empties
+  `CapabilityBoundingSet=`. Keep the two settings together.
 - Two X servers on one GPU: the second one takes DRM master and the first
   loses DRI3, so cage on the desktop fails until the spare Xorg is stopped.
 
@@ -66,7 +70,9 @@ arm and every boot re-arm, and removes it when the timer ends.
 
 - `keepmeout-lock-ui --deadline-file /run/keepmeout/study-deadline` runs as the
   third window; keepmeoutd writes that 0644 epoch file so the unprivileged
-  clock never reads the root-only state.
+  clock never reads the root-only state. It is a normal managed window (no
+  skip-taskbar/skip-pager/always-on-top hints) so xfwm4's Alt-Tab can reach
+  it again after switching to YPT or LiveMCQ.
 - The session loop sets `_NET_WM_STATE_FULLSCREEN` and clears
   `_MOTIF_WM_HINTS` on every window every 2 s, so no titlebar, minimize,
   maximize or close button exists.

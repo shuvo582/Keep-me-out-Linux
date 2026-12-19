@@ -18,6 +18,10 @@ TTYPath=/dev/tty1
 # "Only console users are allowed to run the X server" and the kiosk never
 # renders (the timer then falls back to the lock screen).
 StandardInput=tty
+# A tty stdin makes systemd keep CAP_WAKE_ALARM on the session. bubblewrap
+# refuses to run for a non-setuid process that holds any capability, which
+# blocked Desky/YPT. The session needs no capabilities at all.
+CapabilityBoundingSet=
 TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes

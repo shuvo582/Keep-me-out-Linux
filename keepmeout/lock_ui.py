@@ -148,9 +148,9 @@ def apply_theme(Gtk, Gdk) -> None:
 def _build_window(Gtk, windowed: bool):
     window = Gtk.Window(title="Keep Me Out")
     window.set_decorated(False)
-    window.set_keep_above(True)
-    window.set_skip_taskbar_hint(True)
-    window.set_skip_pager_hint(True)
+    # Deliberately a normal managed window: the study session runs under
+    # xfwm4, and a skip-taskbar/always-on-top window cannot be reached with
+    # Alt-Tab. The session clears decorations and forces fullscreen anyway.
     window.set_border_width(32)
     window.set_default_size(960, 640)
 

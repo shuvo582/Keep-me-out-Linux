@@ -21,6 +21,12 @@ class StudyUnitTests(unittest.TestCase):
         self.assertIn("TTYPath=/dev/tty1", unit)
         self.assertIn("StandardInput=tty", unit)
 
+    def test_no_capabilities_survive_into_bubblewrap(self):
+        # A tty stdin makes systemd keep CAP_WAKE_ALARM on the session, and
+        # bubblewrap then refuses to run Desky/YPT.
+        unit = read_unit("keepmeout-study-ui.service")
+        self.assertIn("CapabilityBoundingSet=\n", unit)
+
     def test_starts_after_the_daemon_wrote_its_run_files(self):
         # The User= drop-in and study-deadline live in /run and are recreated
         # by keepmeoutd on every boot.
