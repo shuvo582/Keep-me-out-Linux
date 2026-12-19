@@ -134,7 +134,7 @@ class KeepMeOutWindow(Gtk.Window):
         self._mode_combo = Gtk.ComboBoxText()
         for label, value in MODE_OPTIONS:
             self._mode_combo.append(value, label)
-        self._mode_combo.set_active_id(state_module.MODE_SHUTDOWN)
+        self._mode_combo.set_active(0)
         mode_row.pack_start(self._mode_combo, False, False, 0)
         box.pack_start(mode_row, False, False, 0)
 
