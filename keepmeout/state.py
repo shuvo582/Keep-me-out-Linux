@@ -32,9 +32,11 @@ MODE_SHUTDOWN = "shutdown"
 MODE_LOCK = "lock"
 #: Boot into a kiosk that runs only one whitelisted application.
 MODE_APP = "app"
+#: Boot into an offline study kiosk that runs YPT (Desky) and LiveMCQ.
+MODE_STUDY = "study"
 #: Modes enforced through the lock target (everything except shutdown).
-LOCK_TARGET_MODES = (MODE_LOCK, MODE_APP)
-VALID_MODES = (MODE_SHUTDOWN, MODE_LOCK, MODE_APP)
+LOCK_TARGET_MODES = (MODE_LOCK, MODE_APP, MODE_STUDY)
+VALID_MODES = (MODE_SHUTDOWN, MODE_LOCK, MODE_APP, MODE_STUDY)
 DEFAULT_MODE = MODE_SHUTDOWN
 
 DEFAULT_STATE_DIR = "/var/lib/keepmeout"

@@ -15,6 +15,11 @@ returns to the same state.
   only the signed-in Desky/YPT application. The kiosk has no network, no
   host home, no terminal and no browser; study sessions queue offline and are
   merged back when the timer ends.
+- **YPT + LiveMCQ (offline)**: the machine boots into an offline kiosk with two
+  full-screen windows: Desky/YPT first, Alt-Tab to LiveMCQ running in
+  Waydroid. Desky stays inside the bubblewrap sandbox and uses its real data;
+  Waydroid cannot be sandboxed the same way, so this mode is weaker than the
+  lock screen.
 
 ## Features
 

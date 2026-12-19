@@ -44,6 +44,10 @@ APP_BACKEND_CONFIG = "/etc/keepmeout/app-backend"
 APP_BACKENDS = ("wayland", "x11")
 #: X server cage starts on demand for the x11 backend.
 XWAYLAND_BINARY = "/usr/bin/Xwayland"
+#: Android package the study kiosk shows.
+STUDY_PACKAGE = "com.livemcq.livemcq"
+#: Waydroid userdata, relative to the invoking user's home.
+WAYDROID_DATA_RELATIVE = ".local/share/waydroid/data"
 
 TOKEN_KEY = "flutter.jwt_token"
 LOGGED_OUT_KEY = "flutter.auth_logged_out"
@@ -224,6 +228,43 @@ def app_backend(config: str = APP_BACKEND_CONFIG) -> str:
             "the x11 kiosk backend needs Xwayland; install the xwayland package"
         )
     return value
+
+
+def study_problem(
+    uid: Optional[int] = None,
+    home: Optional[str] = None,
+    binary: str = DESKY_BINARY,
+) -> Optional[str]:
+    """Return why the study kiosk cannot start, or ``None`` when it can.
+
+    The study kiosk runs the invoking user's own Waydroid session and Desky
+    data, so the checks are: Desky installed, Waydroid userdata present, and
+    (when running as root) LiveMCQ installed inside that userdata.
+    """
+    if not os.path.isfile(binary):
+        return (
+            "Desky is not installed; install the Desky .deb before using "
+            "the study kiosk."
+        )
+    target_uid = os.getuid() if uid is None else uid
+    try:
+        source_home = user_home(target_uid) if home is None else home
+    except KeyError:
+        return "The kiosk user could not be resolved."
+    data_dir = os.path.join(source_home, WAYDROID_DATA_RELATIVE)
+    if not os.path.isdir(data_dir):
+        return (
+            "Waydroid userdata was not found. Start LiveMCQ in Waydroid once "
+            "before using the study kiosk."
+        )
+    if os.geteuid() == 0:
+        package_dir = os.path.join(data_dir, "data", STUDY_PACKAGE)
+        if not os.path.isdir(package_dir):
+            return (
+                "LiveMCQ is not installed in Waydroid; install %s first."
+                % STUDY_PACKAGE
+            )
+    return None
 
 
 def login_problem(

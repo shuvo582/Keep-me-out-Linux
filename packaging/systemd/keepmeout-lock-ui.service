@@ -16,6 +16,7 @@ TTYVTDisallocate=yes
 Environment=XDG_RUNTIME_DIR=/run/user/%U
 Environment=GSETTINGS_BACKEND=memory
 Environment=NO_AT_BRIDGE=1
+ExecStartPre=+/usr/lib/keepmeout/require-timer lock
 ExecStart=/usr/bin/cage -- /usr/bin/keepmeout-lock-ui
 NoNewPrivileges=yes
 PrivateTmp=yes

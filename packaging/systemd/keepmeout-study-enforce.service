@@ -1,0 +1,8 @@
+[Unit]
+Description=Keep Me Out - terminate logins before the study kiosk
+Documentation=man:keepmeoutd(8)
+Before=keepmeout-study-ui.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/keepmeout/study-enforce

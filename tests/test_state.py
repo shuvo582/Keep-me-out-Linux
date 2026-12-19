@@ -15,7 +15,12 @@ class DurationValidationTests(unittest.TestCase):
             self.assertEqual(state.validate_duration(seconds), seconds)
 
     def test_mode_validation(self):
-        for mode in (state.MODE_SHUTDOWN, state.MODE_LOCK, state.MODE_APP):
+        for mode in (
+            state.MODE_SHUTDOWN,
+            state.MODE_LOCK,
+            state.MODE_APP,
+            state.MODE_STUDY,
+        ):
             self.assertEqual(state.validate_mode(mode), mode)
         for mode in ("", "kiosk", None):
             with self.assertRaises(ValueError):
@@ -23,7 +28,8 @@ class DurationValidationTests(unittest.TestCase):
 
     def test_kiosk_modes(self):
         self.assertEqual(
-            state.LOCK_TARGET_MODES, (state.MODE_LOCK, state.MODE_APP)
+            state.LOCK_TARGET_MODES,
+            (state.MODE_LOCK, state.MODE_APP, state.MODE_STUDY),
         )
         self.assertNotIn(state.MODE_SHUTDOWN, state.LOCK_TARGET_MODES)
 

@@ -1,0 +1,132 @@
+#!/bin/sh
+# Keep Me Out study kiosk session.
+#
+# Runs inside xinit on the kiosk VT. Starts a minimal window manager with no
+# panel and no session manager, boots Android in a cage window, and starts
+# Desky/YPT immediately so the study timer is usable while Android boots.
+# Alt-Tab switches between the two full-screen windows.
+set -eu
+
+log=/tmp/keepmeout-study.log
+: >"$log"
+exec >>"$log" 2>&1
+
+uid=$(id -u)
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$uid}"
+mkdir -p "$XDG_RUNTIME_DIR"
+export GDK_BACKEND=x11
+export NO_AT_BRIDGE=1
+export GSETTINGS_BACKEND=memory
+
+echo "study-session: starting as uid $uid on ${DISPLAY:-<no display>}"
+
+# Drop a stale Waydroid Wayland socket left by an earlier cage instance.
+sock="$XDG_RUNTIME_DIR/wayland-0"
+if [ -S "$sock" ] || [ -e "$sock" ]; then
+    rm -f "$sock" "$sock.lock" 2>/dev/null || true
+fi
+
+launcher=${KEEPMEOUT_STUDY_LAUNCHER:-}
+if [ -z "$launcher" ] && [ -f /etc/keepmeout/study-launcher ]; then
+    launcher=$(tr -d '[:space:]' < /etc/keepmeout/study-launcher)
+fi
+[ -n "$launcher" ] || launcher=waydroid-x11
+if ! command -v "$launcher" >/dev/null 2>&1; then
+    for candidate in \
+        "$HOME/.local/bin/waydroid-x11" \
+        "$HOME/Opencode/Waydroid_X11/bin/waydroid-x11"; do
+        if [ -x "$candidate" ]; then
+            launcher=$candidate
+            break
+        fi
+    done
+fi
+if ! command -v "$launcher" >/dev/null 2>&1 && [ ! -x "$launcher" ]; then
+    echo "study-session: no waydroid launcher found (set KEEPMEOUT_STUDY_LAUNCHER)"
+    exit 1
+fi
+echo "study-session: launcher $launcher"
+
+xsetroot -solid black 2>/dev/null || true
+
+# No kiosk screen exists without an armed timer.
+rm -f "$XDG_RUNTIME_DIR/keepmeout-study-ready"
+
+# Swallow close/minimize/maximize shortcuts; Alt-Tab stays with xfwm4.
+if [ -x /usr/lib/keepmeout/study-keys ]; then
+    /usr/lib/keepmeout/study-keys &
+fi
+
+# Minimal window manager. xfwm4 ships a usable default; nothing here can
+# start another program.
+xfwm4 --compositor=off &
+wm=$!
+
+android=''
+android_start() {
+    cage -d -- "$launcher" --inside --kiosk &
+    android=$!
+    echo "study-session: cage pid $android"
+}
+
+android_start
+sleep 2
+
+# YPT first: the timer must be usable before Android finishes booting.
+desky_wrapper=${KEEPMEOUT_STUDY_DESKY:-/usr/lib/keepmeout/desky-kiosk}
+"$desky_wrapper" &
+desky=$!
+echo "study-session: desky pid $desky"
+
+# Third screen: the dark countdown window (same styling as lock mode).
+clock_bin=${KEEPMEOUT_STUDY_CLOCK:-/usr/bin/keepmeout-lock-ui}
+if [ -x "$clock_bin" ] && [ -f /run/keepmeout/study-deadline ]; then
+    "$clock_bin" --deadline-file /run/keepmeout/study-deadline &
+    echo "study-session: clock pid $!"
+fi
+
+# Every window fills the screen and loses its titlebar and buttons.
+(
+    while :; do
+        for id in $(wmctrl -l 2>/dev/null | awk '{print $1}'); do
+            wmctrl -i -r "$id" -b add,fullscreen >/dev/null 2>&1 || true
+            xprop -id "$id" -f _MOTIF_WM_HINTS 32c \
+                -set _MOTIF_WM_HINTS 2,0,0,0,0 >/dev/null 2>&1 || true
+        done
+        sleep 2
+    done
+) &
+
+# cage maps its window when Android is ready and takes focus. Keep returning
+# focus to Desky while the Android window does not exist yet, then re-assert
+# YPT once, and stop so Alt-Tab is not fought.
+(
+    i=0
+    while [ "$i" -lt 60 ]; do
+        sleep 2
+        if wmctrl -l 2>/dev/null | grep -q "YPT Linux"; then
+            touch "$XDG_RUNTIME_DIR/keepmeout-study-ready" 2>/dev/null || true
+            echo "study-session: ready marker written"
+            break
+        fi
+        wmctrl -a "YPT Linux" >/dev/null 2>&1 || true
+        i=$((i + 1))
+    done
+    if wmctrl -l 2>/dev/null | grep -qE 'Live MCQ|Waydroid|wlroots - X11'; then
+        sleep 8
+        wmctrl -a "YPT Linux" >/dev/null 2>&1 || true
+    fi
+) &
+
+# Supervise both applications: a closed window must not end the kiosk.
+while :; do
+    sleep 5
+    if ! kill -0 "$desky" 2>/dev/null; then
+        "$desky_wrapper" &
+        desky=$!
+    fi
+    if ! kill -0 "$android" 2>/dev/null; then
+        android_start
+        sleep 2
+    fi
+done

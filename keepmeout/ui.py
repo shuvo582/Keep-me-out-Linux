@@ -36,6 +36,7 @@ MODE_OPTIONS = (
     ("Shut down", state_module.MODE_SHUTDOWN),
     ("Lock screen", state_module.MODE_LOCK),
     ("YPT only (offline)", state_module.MODE_APP),
+    ("YPT + LiveMCQ (offline)", state_module.MODE_STUDY),
 )
 
 MODE_DESCRIPTIONS = {
@@ -53,6 +54,12 @@ MODE_DESCRIPTIONS = {
         "the signed-in Desky/YPT app, with no network, no terminal, no file "
         "access outside the app's own data, and no cancel. This is a "
         "self-discipline tool, not a security boundary."
+    ),
+    state_module.MODE_STUDY: (
+        "Pick a timer. The machine boots into an offline study kiosk with two "
+        "windows: Desky/YPT first, Alt-Tab to LiveMCQ in Waydroid. No network, "
+        "no terminal, no desktop. Desky stays sandboxed; Waydroid cannot be "
+        "sandboxed the same way, and this mode is weaker than Lock screen."
     ),
 }
 
@@ -186,7 +193,7 @@ class KeepMeOutWindow(Gtk.Window):
                 MODE_DESCRIPTIONS[state_module.MODE_SHUTDOWN],
             )
         )
-        self._refresh()
+        self._update_selection()
 
     def _on_preset_toggled(self, button: Gtk.RadioButton, seconds: int) -> None:
         if button.get_active():
@@ -208,11 +215,22 @@ class KeepMeOutWindow(Gtk.Window):
     def _custom_minutes(self) -> int:
         return int(self._custom_spin.get_value_as_int())
 
+    def _mode_label(self) -> str:
+        for label, value in MODE_OPTIONS:
+            if value == self._selected_mode():
+                return label
+        return "Timer"
+
     def _update_selection(self) -> None:
         if self._active_seconds is None:
             self._selection.set_text("No timer selected")
+            self._start_button.set_label("Start timer")
         else:
-            self._selection.set_text("Selected: %d minutes" % (self._active_seconds // 60))
+            minutes = self._active_seconds // 60
+            self._selection.set_text("Selected: %d minutes" % minutes)
+            self._start_button.set_label(
+                "Start %d min — %s" % (minutes, self._mode_label())
+            )
         self._refresh()
 
     def _on_start(self, _button: Gtk.Button) -> None:
@@ -224,6 +242,32 @@ class KeepMeOutWindow(Gtk.Window):
             if problem:
                 self._show_error(problem)
                 return
+        elif self._selected_mode() == state_module.MODE_STUDY:
+            problem = appmode.study_problem()
+            if problem:
+                self._show_error(problem)
+                return
+        minutes = self._active_seconds // 60
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            message_type=Gtk.MessageType.WARNING,
+            buttons=Gtk.ButtonsType.NONE,
+            text="Start %d minutes — %s?"
+            % (minutes, self._mode_label().lower()),
+        )
+        dialog.format_secondary_text(
+            "This cannot be cancelled. The only way out is the timer "
+            "ending. The machine switches to the kiosk as soon as you "
+            "continue, and it returns to that kiosk on every boot until "
+            "the %d minutes are over." % minutes
+        )
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Start for %d min" % minutes, Gtk.ResponseType.OK)
+        response = dialog.run()
+        dialog.destroy()
+        if response != Gtk.ResponseType.OK:
+            return
         result = run_privileged(
             [
                 "--arm",

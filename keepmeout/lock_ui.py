@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import time
+from types import SimpleNamespace
 from typing import Optional
 
 from . import state as state_module
@@ -51,6 +53,48 @@ def status_lines(current, now: Optional[float] = None):
         "%s remaining. Unlocks at %s."
         % (format_remaining(remaining), deadline_text(current.deadline)),
     )
+
+
+def deadline_from_file(path: str):
+    """Return a state-like object for a ``--deadline-file`` epoch.
+
+    The study kiosk runs as the invoking user, which cannot read the root-only
+    state file; keepmeoutd exports only the absolute deadline instead.
+    """
+    with open(path, "r", encoding="utf-8") as handle:
+        deadline = float(handle.read().split()[0])
+
+    def remaining_seconds(now: Optional[float] = None) -> int:
+        current = time.time() if now is None else now
+        return max(0, int(deadline - current))
+
+    return SimpleNamespace(deadline=deadline, remaining_seconds=remaining_seconds)
+
+
+#: Dark countdown theme. Applied explicitly so the screen never comes up white
+#: when the system GTK theme is light or when no theme is configured at all.
+DARK_CSS = b"""
+window, window.background, box { background-color: #0d0d0d; }
+label { color: #f2f2f2; }
+"""
+
+
+def apply_theme(Gtk, Gdk) -> None:
+    """Force the dark countdown theme on the default screen."""
+    if os.environ.get("KEEPMEOUT_LIGHT") == "1":
+        return
+    try:
+        provider = Gtk.CssProvider()
+        provider.load_from_data(DARK_CSS)
+        screen = Gdk.Screen.get_default()
+        if screen is not None:
+            Gtk.StyleContext.add_provider_for_screen(
+                screen,
+                provider,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+            )
+    except Exception:  # pragma: no cover - cosmetic only
+        LOG.debug("could not apply the dark countdown theme", exc_info=True)
 
 
 def _build_window(Gtk, windowed: bool):
@@ -117,6 +161,11 @@ def main(argv: Optional[list] = None) -> int:
         help="do not go fullscreen (development only)",
     )
     parser.add_argument(
+        "--deadline-file",
+        metavar="PATH",
+        help="read the deadline from PATH instead of the root-only state file",
+    )
+    parser.add_argument(
         "--verbose", "-v", action="store_true", help="enable debug logging"
     )
     args = parser.parse_args(argv)
@@ -129,12 +178,21 @@ def main(argv: Optional[list] = None) -> int:
     import gi
 
     gi.require_version("Gtk", "3.0")
-    from gi.repository import GLib, Gtk  # noqa: E402
+    from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
+    apply_theme(Gtk, Gdk)
     window, headline, detail = _build_window(Gtk, args.windowed)
 
+    def current_state():
+        if args.deadline_file:
+            try:
+                return deadline_from_file(args.deadline_file)
+            except (OSError, ValueError):
+                return None
+        return state_module.read_state()
+
     def refresh():
-        current = state_module.read_state()
+        current = current_state()
         title, text = status_lines(current)
         headline.set_markup(
             "<span size='xx-large' weight='bold'>%s</span>" % title

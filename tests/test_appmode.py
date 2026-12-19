@@ -37,6 +37,13 @@ class AppModeTests(unittest.TestCase):
         self.home = os.path.join(self.root, "home")
         self.kiosk = os.path.join(self.root, "kiosk")
         os.makedirs(self.home)
+        # The suite may run as root on the real machine; pretend the test
+        # account is the kiosk account so ownership checks match the fixtures.
+        patched = mock.patch.object(
+            appmode, "_kiosk_ids", return_value=(os.getuid(), os.getgid())
+        )
+        patched.start()
+        self.addCleanup(patched.stop)
 
     def tearDown(self):
         import shutil

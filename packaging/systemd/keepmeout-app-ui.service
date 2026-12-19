@@ -18,6 +18,7 @@ Environment=HOME=/var/lib/keepmeout/ypt-home
 Environment=GSETTINGS_BACKEND=memory
 Environment=NO_AT_BRIDGE=1
 SupplementaryGroups=render
+ExecStartPre=+/usr/lib/keepmeout/require-timer app
 ExecStart=/usr/bin/cage -d -- /usr/lib/keepmeout/ypt-kiosk
 NoNewPrivileges=yes
 PrivateTmp=yes

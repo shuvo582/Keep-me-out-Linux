@@ -1,0 +1,41 @@
+#!/bin/sh
+# Remove every normal login path while the Keep Me Out study kiosk is active.
+#
+# The kiosk itself runs on tty1 as the invoking user; that session is kept.
+# Everything else - gettys, display manager, SSH and the network managers -
+# is stopped so the kiosk is offline and has no second terminal.
+set -eu
+
+# End every session that is not the kiosk session (tty1).
+if command -v loginctl >/dev/null 2>&1; then
+    loginctl list-sessions --no-legend 2>/dev/null \
+        | while read -r session uid user seat tty _rest; do
+            [ -n "$session" ] || continue
+            [ "$tty" = "tty1" ] && continue
+            loginctl terminate-session "$session" 2>/dev/null || true
+        done
+fi
+
+# Stop local and remote login services.
+systemctl stop getty.target 2>/dev/null || true
+systemctl stop 'getty@*.service' 2>/dev/null || true
+systemctl stop 'autovt@*.service' 2>/dev/null || true
+systemctl stop 'serial-getty@*.service' 2>/dev/null || true
+systemctl stop display-manager.service 2>/dev/null || true
+systemctl stop ssh.service 2>/dev/null || true
+systemctl stop sshd.service 2>/dev/null || true
+systemctl stop ssh.socket 2>/dev/null || true
+systemctl stop sshd.socket 2>/dev/null || true
+
+# Offline kiosk: cut the network managers. Verified: LiveMCQ and Desky both
+# start and render with no internet.
+systemctl stop NetworkManager.service 2>/dev/null || true
+systemctl stop systemd-networkd.service 2>/dev/null || true
+systemctl stop networking.service 2>/dev/null || true
+systemctl stop iwd.service 2>/dev/null || true
+
+# logind starts a getty on demand when a VT becomes active; mask it until the
+# timer expires. The mask is runtime-only and is re-applied on every boot.
+systemctl mask --runtime getty@.service autovt@.service serial-getty@.service 2>/dev/null || true
+
+exit 0

@@ -31,17 +31,29 @@ override_dh_auto_install:
 	install -m 0644 packaging/systemd/keepmeout-app.target debian/keepmeout/usr/lib/systemd/system/keepmeout-app.target
 	install -m 0644 packaging/systemd/keepmeout-app-enforce.service debian/keepmeout/usr/lib/systemd/system/keepmeout-app-enforce.service
 	install -m 0644 packaging/systemd/keepmeout-app-ui.service debian/keepmeout/usr/lib/systemd/system/keepmeout-app-ui.service
+	install -m 0644 packaging/systemd/keepmeout-study.target debian/keepmeout/usr/lib/systemd/system/keepmeout-study.target
+	install -m 0644 packaging/systemd/keepmeout-study-enforce.service debian/keepmeout/usr/lib/systemd/system/keepmeout-study-enforce.service
+	install -m 0644 packaging/systemd/keepmeout-study-ui.service debian/keepmeout/usr/lib/systemd/system/keepmeout-study-ui.service
 	# The lock/app enforcement scripts and the kiosk sandbox.
 	install -d debian/keepmeout/usr/lib/keepmeout
 	install -m 0755 packaging/keepmeout/lock-enforce debian/keepmeout/usr/lib/keepmeout/lock-enforce
 	install -m 0755 packaging/keepmeout/app-enforce debian/keepmeout/usr/lib/keepmeout/app-enforce
 	install -m 0755 packaging/keepmeout/ypt-kiosk debian/keepmeout/usr/lib/keepmeout/ypt-kiosk
+	install -m 0755 packaging/keepmeout/study-enforce debian/keepmeout/usr/lib/keepmeout/study-enforce
+	install -m 0755 packaging/keepmeout/study-session debian/keepmeout/usr/lib/keepmeout/study-session
+	install -m 0755 packaging/keepmeout/desky-kiosk debian/keepmeout/usr/lib/keepmeout/desky-kiosk
+	install -m 0755 packaging/keepmeout/study-keys debian/keepmeout/usr/lib/keepmeout/study-keys
+	install -m 0755 packaging/keepmeout/require-timer debian/keepmeout/usr/lib/keepmeout/require-timer
 	install -d debian/keepmeout/etc/pam.d
 	install -m 0644 packaging/pam.d/keepmeout-lock debian/keepmeout/etc/pam.d/keepmeout-lock
 	# The display backend for the YPT kiosk. A conffile, so an admin edit
 	# survives upgrades; the kiosk user cannot write it.
 	install -d debian/keepmeout/etc/keepmeout
 	install -m 0644 packaging/keepmeout/app-backend debian/keepmeout/etc/keepmeout/app-backend
+	install -m 0644 packaging/keepmeout/study-launcher debian/keepmeout/etc/keepmeout/study-launcher
+	# Xorg kiosk hardening (no VT switching, no zap) for the study VT.
+	install -d debian/keepmeout/etc/X11/xorg.conf.d
+	install -m 0644 packaging/xorg/50-keepmeout-kiosk.conf debian/keepmeout/etc/X11/xorg.conf.d/50-keepmeout-kiosk.conf
 	# The Polkit policy.
 	install -d debian/keepmeout/usr/share/polkit-1/actions
 	install -m 0644 packaging/polkit/org.keepmeout.policy debian/keepmeout/usr/share/polkit-1/actions/org.keepmeout.policy

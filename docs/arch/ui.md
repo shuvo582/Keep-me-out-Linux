@@ -58,3 +58,13 @@ is set.
 `cage`. It shows a lock icon and a live countdown, has no buttons, ignores
 close requests and consumes key presses. It is only a display; the lock
 target and the absence of login services are the actual enforcement.
+
+## Arming rules
+
+- No preset is selected on open; Start stays disabled until a duration is
+  picked, and the button names the mode and minutes.
+- A warning dialog repeats the duration and that it cannot be cancelled.
+- Every kiosk unit additionally gates on `require-timer MODE`, so a manual
+  `systemctl start` cannot show a kiosk screen without a live timer.
+- The countdown UI uses an explicit dark stylesheet (`KEEPMEOUT_LIGHT=1` opts
+  out), so it never appears white on a light system theme.

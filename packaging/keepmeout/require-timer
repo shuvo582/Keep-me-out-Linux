@@ -1,0 +1,42 @@
+#!/usr/bin/python3
+"""Refuse to start a kiosk screen unless a matching, unexpired timer exists.
+
+Installed as ``/usr/lib/keepmeout/require-timer`` and used as an
+``ExecStartPre`` gate by every kiosk UI unit. Without it a stray
+``systemctl start keepmeout-app.target`` (or a hand-run session script) could
+show a kiosk screen with no deadline at all - the only way out is then a
+reboot, which re-arms the same state again.
+"""
+import sys
+
+from keepmeout import state
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("usage: require-timer MODE", file=sys.stderr)
+        return 2
+    wanted = argv[1]
+    try:
+        current = state.read_state()
+    except (OSError, ValueError) as exc:
+        print("keepmeout: unreadable timer state: %s" % exc, file=sys.stderr)
+        return 1
+    if current is None:
+        print("keepmeout: refusing to start a kiosk with no timer armed",
+              file=sys.stderr)
+        return 1
+    if current.mode != wanted:
+        print(
+            "keepmeout: armed timer is for %r, not %r" % (current.mode, wanted),
+            file=sys.stderr,
+        )
+        return 1
+    if current.remaining_seconds() <= 0:
+        print("keepmeout: the armed timer has already expired", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

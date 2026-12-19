@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import pwd
 import re
 import select
 import signal
@@ -43,8 +44,10 @@ SERVICE_NAME = "keepmeoutd.service"
 LOCK_TARGET = "keepmeout-lock.target"
 #: Target that shows only the whitelisted application (app mode).
 APP_TARGET = "keepmeout-app.target"
+#: Target that shows the offline study kiosk (Desky + LiveMCQ).
+STUDY_TARGET = "keepmeout-study.target"
 #: Every target this daemon may select; none may be restored as "previous".
-KIOSK_TARGETS = (LOCK_TARGET, APP_TARGET)
+KIOSK_TARGETS = (LOCK_TARGET, APP_TARGET, STUDY_TARGET)
 #: Target restored when a lock timer expires or is cancelled.
 DEFAULT_TARGET_FALLBACK = "graphical.target"
 #: File holding the target that was active before the lock target was chosen.
@@ -53,6 +56,22 @@ PREVIOUS_TARGET_FILENAME = "previous-target"
 APP_OWNER_FILENAME = "app-owner"
 #: Helper that terminates logins while the app kiosk is active.
 APP_ENFORCE_SCRIPT = "/usr/lib/keepmeout/app-enforce"
+#: Helper that terminates logins while the study kiosk is active.
+STUDY_ENFORCE_SCRIPT = "/usr/lib/keepmeout/study-enforce"
+#: Unit running the study kiosk's X session (stopped when the timer ends).
+STUDY_UI_UNIT = "keepmeout-study-ui.service"
+#: Runtime drop-in that selects the invoking user for the study kiosk.
+STUDY_USER_DROPIN = "/run/systemd/system/%s.d/10-user.conf" % STUDY_UI_UNIT
+#: Read-only deadline file for the study kiosk's countdown window.
+STUDY_DEADLINE_FILE = "/run/keepmeout/study-deadline"
+#: Marker the study session writes once the first window is on screen.
+STUDY_READY_MARKER = "/run/user/%d/keepmeout-study-ready"
+#: How long the study kiosk may run without rendering before falling back.
+STUDY_READY_TIMEOUT_SECONDS = 90
+#: Sidecar recording when the study target was started.
+STUDY_STARTED_FILENAME = "study-started-at"
+#: Sidecar marking that the study kiosk fell back to the lock screen.
+STUDY_FALLBACK_FILENAME = "study-fallback"
 #: Units masked at runtime so logind cannot spawn a getty during app mode.
 GETTY_UNITS = ("getty@.service", "autovt@.service", "serial-getty@.service")
 #: How long to wait for systemd to reach a usable state before acting.
@@ -144,7 +163,11 @@ def _safe_target(target: str) -> str:
 
 def _kiosk_target(mode: str) -> str:
     """Return the systemd target that enforces *mode*."""
-    return APP_TARGET if mode == state_module.MODE_APP else LOCK_TARGET
+    if mode == state_module.MODE_APP:
+        return APP_TARGET
+    if mode == state_module.MODE_STUDY:
+        return STUDY_TARGET
+    return LOCK_TARGET
 
 
 def _default_target_before_lock() -> str:
@@ -247,6 +270,11 @@ def start_app_target() -> None:
     _start_target(APP_TARGET)
 
 
+def start_study_target() -> None:
+    """Start the YPT + LiveMCQ study kiosk target."""
+    _start_target(STUDY_TARGET)
+
+
 def lock_target_active() -> bool:
     """Return whether the lock target is currently active."""
     return _target_active(LOCK_TARGET)
@@ -255,6 +283,11 @@ def lock_target_active() -> bool:
 def app_target_active() -> bool:
     """Return whether the app kiosk target is currently active."""
     return _target_active(APP_TARGET)
+
+
+def study_target_active() -> bool:
+    """Return whether the study kiosk target is currently active."""
+    return _target_active(STUDY_TARGET)
 
 
 def _stop_app_ui() -> None:
@@ -461,6 +494,220 @@ def _finish_app_mode(state_file: str) -> None:
     _collect_app_data(state_file)
 
 
+def _stop_study_ui() -> None:
+    """Stop the study kiosk's X session and its applications."""
+    try:
+        result = _run(
+            ("systemctl", "stop", STUDY_UI_UNIT),
+            timeout=SYSTEMCTL_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        LOG.debug("could not stop the study kiosk: %s", exc)
+        return
+    if result.returncode != 0:
+        LOG.debug("stopping the study kiosk returned %s", result.returncode)
+
+
+def _write_study_user(uid: int) -> None:
+    """Point the study kiosk unit at the invoking user.
+
+    The unit ships without ``User=``; the kiosk must reuse the invoking
+    account's Waydroid userdata and Desky preferences, so the name is written
+    as a runtime drop-in. ``/run`` is cleared on boot, which is why the
+    daemon rewrites the drop-in before every re-arm and target start.
+    """
+    try:
+        name = pwd.getpwuid(uid).pw_name
+    except KeyError:
+        raise OSError("no user with uid %d" % uid)
+    if not re.match(r"^[A-Za-z0-9._-]+$", name):
+        raise OSError("refusing to write a suspicious user name")
+    path = STUDY_USER_DROPIN
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    temporary = path + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as handle:
+        handle.write("# Written by keepmeoutd; cleared on boot.\n")
+        handle.write("[Service]\nUser=%s\n" % name)
+    os.chmod(temporary, 0o644)
+    os.replace(temporary, path)
+    _run(("systemctl", "daemon-reload"), timeout=SYSTEMCTL_TIMEOUT_SECONDS)
+
+
+def _remove_study_user() -> None:
+    """Remove the runtime user drop-in when the kiosk ends."""
+    try:
+        os.unlink(STUDY_USER_DROPIN)
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        LOG.error("could not remove the study kiosk user drop-in: %s", exc)
+        return
+    try:
+        _run(("systemctl", "daemon-reload"), timeout=SYSTEMCTL_TIMEOUT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        LOG.debug("could not reload systemd: %s", exc)
+
+
+def _enforce_study_sessions(dry_run: bool = False) -> None:
+    """Terminate logins that appeared after the study kiosk started."""
+    if dry_run or not os.path.exists(STUDY_ENFORCE_SCRIPT):
+        return
+    try:
+        result = _run((STUDY_ENFORCE_SCRIPT,), timeout=SYSTEMCTL_TIMEOUT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        LOG.debug("could not enforce the study sessions: %s", exc)
+        return
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace").strip()
+        LOG.debug("study session enforcement failed: %s", detail)
+
+
+def _study_started_path(state_file: str) -> str:
+    return os.path.join(
+        os.path.dirname(os.path.abspath(state_file)), STUDY_STARTED_FILENAME
+    )
+
+
+def _write_study_started(state_file: str, now: Optional[float] = None) -> None:
+    """Record when the study kiosk target was started."""
+    path = _study_started_path(state_file)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("%d\n" % int(time.time() if now is None else now))
+        os.chmod(path, 0o644)
+    except OSError as exc:
+        LOG.debug("could not record the study kiosk start time: %s", exc)
+
+
+def _read_study_started(state_file: str) -> Optional[float]:
+    try:
+        with open(_study_started_path(state_file), "r", encoding="utf-8") as handle:
+            return float(handle.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _clear_study_started(state_file: str) -> None:
+    try:
+        os.unlink(_study_started_path(state_file))
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        LOG.debug("could not clear the study kiosk start time: %s", exc)
+
+
+def _write_study_deadline(deadline: float) -> None:
+    """Export the deadline for the unprivileged countdown window."""
+    directory = os.path.dirname(STUDY_DEADLINE_FILE)
+    try:
+        os.makedirs(directory, exist_ok=True)
+        os.chmod(directory, 0o755)
+        with open(STUDY_DEADLINE_FILE, "w", encoding="utf-8") as handle:
+            handle.write("%d\n" % int(deadline))
+        os.chmod(STUDY_DEADLINE_FILE, 0o644)
+    except OSError as exc:
+        LOG.debug("could not write the study deadline: %s", exc)
+
+
+def _study_ready(uid: int) -> bool:
+    """Return whether the study session reported a rendered window."""
+    return os.path.exists(STUDY_READY_MARKER % uid)
+
+
+def _study_ui_failed() -> bool:
+    """Return whether the study UI unit is in the failed state."""
+    try:
+        result = _run(
+            ("systemctl", "is-failed", "--quiet", STUDY_UI_UNIT),
+            timeout=SYSTEMCTL_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def _study_fallback_path(state_file: str) -> str:
+    return os.path.join(
+        os.path.dirname(os.path.abspath(state_file)), STUDY_FALLBACK_FILENAME
+    )
+
+
+def _study_fallback_active(state_file: str) -> bool:
+    return os.path.exists(_study_fallback_path(state_file))
+
+
+def _set_study_fallback(state_file: str) -> None:
+    try:
+        with open(_study_fallback_path(state_file), "w", encoding="utf-8") as handle:
+            handle.write("lock\n")
+        os.chmod(_study_fallback_path(state_file), 0o644)
+    except OSError as exc:
+        LOG.debug("could not record the study fallback: %s", exc)
+
+
+def _clear_study_fallback(state_file: str) -> None:
+    try:
+        os.unlink(_study_fallback_path(state_file))
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        LOG.debug("could not clear the study fallback: %s", exc)
+
+
+def _study_fall_back(uid: int, state_file: str, reason: str) -> None:
+    """Replace an unrendered study kiosk with the lock countdown."""
+    LOG.warning("study kiosk %s; falling back to the lock countdown", reason)
+    _set_study_fallback(state_file)
+    _stop_study_ui()
+    try:
+        set_default_target(LOCK_TARGET)
+        start_lock_target()
+    except SystemdError as exc:
+        _power_off_fallback("could not start the fallback lock screen: %s" % exc)
+        return
+    _clear_study_started(state_file)
+
+
+def _maybe_fall_back_study(uid: int, state_file: str) -> None:
+    """Fall back when the study kiosk is active but never rendered."""
+    started = _read_study_started(state_file)
+    if started is None:
+        _write_study_started(state_file)
+        return
+    if _study_ready(uid):
+        return
+    if _study_ui_failed():
+        _study_fall_back(uid, state_file, "service failed")
+        return
+    if time.time() - started > STUDY_READY_TIMEOUT_SECONDS:
+        _study_fall_back(uid, state_file, "did not render in time")
+
+
+def _finish_study_mode(state_file: str) -> None:
+    """Stop the study kiosk, restore gettys and forget the owner.
+
+    The kiosk runs on the invoking user's real data, so there is nothing to
+    merge back; remove the runtime drop-in and the owner sidecar only.
+    """
+    _stop_study_ui()
+    _unmask_getty_units()
+    _remove_study_user()
+    uid = _read_app_owner(state_file)
+    if uid is not None:
+        try:
+            os.unlink(STUDY_READY_MARKER % uid)
+        except OSError:
+            pass
+    _clear_study_started(state_file)
+    _clear_study_fallback(state_file)
+    try:
+        os.unlink(STUDY_DEADLINE_FILE)
+    except OSError:
+        pass
+    _clear_app_owner(state_file)
+
+
 def restore_default_target(state_file: str) -> None:
     """Restore the target that was active before the lock target was chosen.
 
@@ -532,8 +779,29 @@ def arm_timer(
             LOG.error("refusing to arm app mode: %s", exc)
             return 5
 
+    if selected_mode == state_module.MODE_STUDY:
+        owner_uid = appmode.invoking_uid()
+        if owner_uid is None:
+            LOG.error(
+                "refusing to arm study mode: arm it from the Keep Me Out "
+                "window so the kiosk can use the signed-in user's data"
+            )
+            return 5
+        problem = appmode.study_problem(owner_uid)
+        if problem:
+            LOG.error("refusing to arm study mode: %s", problem)
+            return 5
+        try:
+            _write_study_user(owner_uid)
+        except OSError as exc:
+            LOG.error("refusing to arm study mode: %s", exc)
+            return 5
+
     state = state_module.create_state(seconds, mode=selected_mode)
     state_module.write_state(state, target)
+    if selected_mode == state_module.MODE_STUDY:
+        _write_study_deadline(state.deadline)
+        _clear_study_fallback(target)
     LOG.info(
         "timer armed for %d seconds in %s mode (deadline %s)",
         seconds,
@@ -549,11 +817,11 @@ def arm_timer(
             # The lock is more important than the restore hint; fall back to
             # the graphical target when the timer expires.
             LOG.error("could not save the previous target: %s", exc)
-        if selected_mode == state_module.MODE_APP:
+        if selected_mode in (state_module.MODE_APP, state_module.MODE_STUDY):
             try:
                 _write_app_owner(owner_uid, target)
             except OSError as exc:
-                LOG.error("could not record the YPT kiosk owner: %s", exc)
+                LOG.error("could not record the kiosk owner: %s", exc)
                 state_module.clear_state(target)
                 _clear_previous_target(target)
                 return 5
@@ -562,6 +830,8 @@ def arm_timer(
             set_default_target(kiosk_target)
             if selected_mode == state_module.MODE_APP:
                 start_app_target()
+            elif selected_mode == state_module.MODE_STUDY:
+                start_study_target()
             else:
                 start_lock_target()
         except SystemdError as exc:
@@ -569,6 +839,8 @@ def arm_timer(
             return 1
         if selected_mode == state_module.MODE_APP:
             LOG.info("YPT kiosk armed; the machine will boot into it")
+        elif selected_mode == state_module.MODE_STUDY:
+            LOG.info("study kiosk armed; the machine will boot into it")
         else:
             LOG.info("lock screen armed; the machine will boot into it")
         return 0
@@ -740,8 +1012,65 @@ def _enforce_kiosk(
         return
     if current.mode == state_module.MODE_APP:
         _enforce_app(current, path, dry_run=dry_run, now=now)
+    elif current.mode == state_module.MODE_STUDY:
+        _enforce_study(current, path, dry_run=dry_run, now=now)
     elif current.mode == state_module.MODE_LOCK:
         _enforce_lock(current, path, dry_run=dry_run, now=now)
+
+
+def _enforce_study(
+    current: Optional[TimerState],
+    path: str,
+    dry_run: bool = False,
+    now: Optional[float] = None,
+) -> None:
+    """Make sure the study kiosk is active while a study timer is armed."""
+    if current is None or current.mode != state_module.MODE_STUDY:
+        return
+    current_time = time.time() if now is None else now
+    remaining = current.remaining_seconds(current_time)
+    if remaining <= 0:
+        return
+    _enforce_study_sessions(dry_run=dry_run)
+    if _study_fallback_active(path):
+        if not lock_target_active() and not dry_run:
+            try:
+                set_default_target(LOCK_TARGET)
+                start_lock_target()
+            except SystemdError as exc:
+                LOG.error("could not keep the fallback lock screen: %s", exc)
+        return
+    uid = _read_app_owner(path)
+    if uid is None:
+        LOG.error("study timer is active but the kiosk owner is missing")
+        return
+    _write_study_deadline(current.deadline)
+    if study_target_active():
+        if not dry_run:
+            _maybe_fall_back_study(uid, path)
+        return
+    LOG.info(
+        "study timer active, %d seconds remaining, starting the study kiosk",
+        remaining,
+    )
+    if dry_run:
+        return
+    try:
+        _write_study_user(uid)
+    except OSError as exc:
+        _power_off_fallback("could not select the study kiosk user: %s" % exc)
+        return
+    if not os.path.exists(_previous_target_path(path)):
+        try:
+            _write_previous_target(_default_target_before_lock(), path)
+        except SystemdError as exc:
+            LOG.error("could not save the previous target: %s", exc)
+    _write_study_started(path)
+    try:
+        set_default_target(STUDY_TARGET)
+        start_study_target()
+    except SystemdError as exc:
+        _power_off_fallback("could not start the study kiosk: %s" % exc)
 
 
 def _expire_if_needed(
@@ -762,6 +1091,8 @@ def _expire_if_needed(
     if current.mode in state_module.LOCK_TARGET_MODES:
         if current.mode == state_module.MODE_APP:
             _finish_app_mode(path)
+        elif current.mode == state_module.MODE_STUDY:
+            _finish_study_mode(path)
         restore_default_target(path)
     return None
 
@@ -772,11 +1103,18 @@ def run_once(path: Optional[str] = None, dry_run: bool = False) -> int:
     current = state_module.read_state(target)
     current = _expire_if_needed(current, target, dry_run=dry_run)
     if current is None:
+        pending_study = (
+            os.path.exists(_study_started_path(target))
+            or _study_fallback_active(target)
+        )
+        if not dry_run and pending_study:
+            _finish_study_mode(target)
         pending_app = _read_app_owner(target) is not None
         pending_kiosk = (
             os.path.exists(_previous_target_path(target))
             or lock_target_active()
             or app_target_active()
+            or study_target_active()
         )
         if not dry_run and (pending_app or pending_kiosk):
             if pending_app:

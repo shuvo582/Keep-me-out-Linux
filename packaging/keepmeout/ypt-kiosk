@@ -11,7 +11,8 @@
 # cannot widen its own sandbox.
 set -eu
 
-home=/var/lib/keepmeout/ypt-home
+home=${KEEPMEOUT_KIOSK_HOME:-/var/lib/keepmeout/ypt-home}
+data=${KEEPMEOUT_KIOSK_DATA:-/var/lib/keepmeout/ypt-data}
 uid=$(id -u)
 runtime=${XDG_RUNTIME_DIR:-/run/user/$uid}
 display=${WAYLAND_DISPLAY:-wayland-0}
@@ -22,8 +23,13 @@ fail() {
     exit 1
 }
 
-backend=wayland
-if [ -e "$config" ] || [ -L "$config" ]; then
+backend=${KEEPMEOUT_KIOSK_BACKEND:-}
+case "$backend" in
+    "") backend=wayland ;;
+    wayland | x11) ;;
+    *) fail "KEEPMEOUT_KIOSK_BACKEND must be 'wayland' or 'x11'" ;;
+esac
+if [ -z "${KEEPMEOUT_KIOSK_BACKEND:-}" ] && { [ -e "$config" ] || [ -L "$config" ]; }; then
     if [ -L "$config" ] || [ ! -f "$config" ]; then
         fail "$config must be a regular file, not a symlink"
     fi
@@ -58,7 +64,7 @@ set -- \
     --tmpfs /home \
     --bind "$home" /home/keepmeout \
     --dir /home/keepmeout/.local/share \
-    --bind /var/lib/keepmeout/ypt-data /home/keepmeout/.local/share/com.desky.desky \
+    --bind "$data" /home/keepmeout/.local/share/com.desky.desky \
     --tmpfs /usr/bin \
     --tmpfs /usr/share/applications \
     --tmpfs /usr/local/share/applications \

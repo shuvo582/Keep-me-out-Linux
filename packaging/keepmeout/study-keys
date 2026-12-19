@@ -1,0 +1,38 @@
+#!/usr/bin/python3
+"""Swallow the window-management shortcuts a kiosk must not offer.
+
+Alt+F4 (close), Alt+F9/F10 (minimize/maximize) and Alt+Space (window menu)
+are grabbed on the root window. Alt+Tab is deliberately left to xfwm4.
+"""
+import sys
+
+from Xlib import X, XK, display
+
+COMBOS = (("Alt_L", "F4"), ("Alt_L", "F9"), ("Alt_L", "F10"), ("Alt_L", "space"))
+
+
+def main():
+    screen = display.Display().screen()
+    connection = screen.root.display
+    for mod, key in COMBOS:
+        modifier = connection.keysym_to_keycode(XK.string_to_keysym(mod))
+        keycode = connection.keysym_to_keycode(XK.string_to_keysym(key))
+        if not modifier or not keycode:
+            continue
+        error = screen.root.grab_key(
+            keycode, modifier, False, X.GrabModeAsync, X.GrabModeAsync
+        )
+        if error is not None:
+            print("study-keys: could not grab %s+%s" % (mod, key), file=sys.stderr)
+    connection.sync()
+    # The grabs already stop the shortcuts; drain the events so the
+    # connection stays alive for the whole session.
+    while True:
+        connection.next_event()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(0)

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Run Desky inside the bwrap sandbox on the study kiosk's X server.
+#
+# Unlike app mode, the sandbox is given the user's real Desky data directory
+# (read-write) so offline study sessions land in the normal database and sync
+# after the timer ends. There is no merge step.
+set -eu
+
+home=${HOME:?}
+kiosk_home="$home/.local/share/keepmeout-study-home"
+mkdir -p "$kiosk_home" "$home/.local/share/com.desky.desky"
+sandbox=${KEEPMEOUT_STUDY_SANDBOX:-/usr/lib/keepmeout/ypt-kiosk}
+
+KEEPMEOUT_KIOSK_HOME="$kiosk_home" \
+KEEPMEOUT_KIOSK_DATA="$home/.local/share/com.desky.desky" \
+KEEPMEOUT_KIOSK_BACKEND=x11 \
+exec "$sandbox"

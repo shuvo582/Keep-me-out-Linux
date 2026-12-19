@@ -1,0 +1,31 @@
+[Unit]
+Description=Keep Me Out study kiosk session (YPT + LiveMCQ)
+Documentation=man:keepmeoutd(8)
+Requires=keepmeout-study-enforce.service
+After=keepmeout-study-enforce.service waydroid-container.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# Safe default; keepmeoutd rewrites a runtime drop-in with the invoking user
+# before the target starts, so the kiosk reuses that user's Waydroid userdata
+# and Desky data.
+User=keepmeout
+PAMName=keepmeout-lock
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+Environment=XDG_RUNTIME_DIR=/run/user/%U
+Environment=GSETTINGS_BACKEND=memory
+Environment=NO_AT_BRIDGE=1
+Environment=WLR_BACKENDS=x11
+Environment=WLR_RENDERER=gles2
+SupplementaryGroups=render video
+# Make tty1 the active VT so Xorg may be started by the console user.
+ExecStartPre=+/bin/chvt 1
+ExecStartPre=+/usr/lib/keepmeout/require-timer study
+ExecStart=/usr/bin/xinit /usr/lib/keepmeout/study-session -- /usr/bin/Xorg :9 vt1 -keeptty -nolisten tcp -noreset
+Restart=always
+RestartSec=2
+TimeoutStopSec=15
