@@ -2,7 +2,7 @@
 Description=Keep Me Out study kiosk session (YPT + LiveMCQ)
 Documentation=man:keepmeoutd(8)
 Requires=keepmeout-study-enforce.service
-After=keepmeout-study-enforce.service waydroid-container.service keepmeoutd.service
+After=keepmeout-study-enforce.service waydroid-container.service keepmeoutd.service plymouth-quit.service systemd-logind.service
 StartLimitIntervalSec=0
 
 [Service]
@@ -32,8 +32,9 @@ Environment=WLR_BACKENDS=x11
 Environment=WLR_RENDERER=gles2
 SupplementaryGroups=render video
 # Make tty1 the active VT so Xorg may be started by the console user.
-ExecStartPre=+/bin/chvt 1
 ExecStartPre=+/usr/lib/keepmeout/require-timer study
+ExecStartPre=+/usr/lib/keepmeout/wait-for-drm
+ExecStartPre=+/bin/chvt 1
 ExecStart=/usr/bin/xinit /usr/lib/keepmeout/study-session -- /usr/bin/Xorg :9 vt1 -keeptty -nolisten tcp -noreset
 Restart=always
 RestartSec=2

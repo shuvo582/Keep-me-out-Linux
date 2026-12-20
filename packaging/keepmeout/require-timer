@@ -13,9 +13,13 @@ import sys
 from keepmeout import state
 
 
-def _study_fell_back() -> bool:
-    """Return whether the study kiosk handed over to the lock screen."""
-    return os.path.exists(state.study_fallback_path())
+def _fell_back(mode: str) -> bool:
+    """Return whether *mode*'s kiosk handed over to the lock screen."""
+    if mode == state.MODE_STUDY:
+        return os.path.exists(state.study_fallback_path())
+    if mode == state.MODE_APP:
+        return os.path.exists(state.app_fallback_path())
+    return False
 
 
 def main(argv):
@@ -32,14 +36,13 @@ def main(argv):
         print("keepmeout: refusing to start a kiosk with no timer armed",
               file=sys.stderr)
         return 1
-    # A study kiosk that could not render is replaced by the lock countdown,
-    # so the lock screen may run while the study timer stays armed.
+    # A kiosk that could not render is replaced by the lock countdown, so the
+    # lock screen may run while that kiosk's timer stays armed.
     if (
         current.mode != wanted
         and not (
             wanted == state.MODE_LOCK
-            and current.mode == state.MODE_STUDY
-            and _study_fell_back()
+            and _fell_back(current.mode)
         )
     ):
         print(

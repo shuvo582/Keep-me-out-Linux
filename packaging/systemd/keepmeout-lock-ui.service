@@ -2,7 +2,7 @@
 Description=Keep Me Out full-screen lock screen
 Documentation=man:keepmeoutd(8)
 Requires=keepmeout-lock-enforce.service
-After=keepmeout-lock-enforce.service
+After=keepmeout-lock-enforce.service plymouth-quit.service systemd-logind.service
 StartLimitIntervalSec=0
 
 [Service]
@@ -17,6 +17,7 @@ Environment=XDG_RUNTIME_DIR=/run/user/%U
 Environment=GSETTINGS_BACKEND=memory
 Environment=NO_AT_BRIDGE=1
 ExecStartPre=+/usr/lib/keepmeout/require-timer lock
+ExecStartPre=+/usr/lib/keepmeout/wait-for-drm
 ExecStart=/usr/bin/cage -- /usr/bin/keepmeout-lock-ui
 NoNewPrivileges=yes
 PrivateTmp=yes

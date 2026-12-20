@@ -39,6 +39,8 @@ The project ships as a Debian package built by GitHub Actions.
 | `/usr/lib/systemd/system/keepmeout-lock-*.service` | `packaging/systemd/` |
 | `/usr/lib/keepmeout/lock-enforce` | `packaging/keepmeout/` |
 | `/usr/lib/keepmeout/app-enforce` | `packaging/keepmeout/` |
+| `/usr/lib/keepmeout/app-session` | `packaging/keepmeout/` |
+| `/usr/lib/keepmeout/wait-for-drm` | `packaging/keepmeout/` |
 | `/usr/lib/keepmeout/ypt-kiosk` | `packaging/keepmeout/` |
 | `/etc/keepmeout/app-backend` | `packaging/keepmeout/` (conffile) |
 | `/etc/pam.d/keepmeout-lock` | `packaging/pam.d/` |

@@ -35,7 +35,8 @@ The daemon is `WantedBy` the lock target as well as `multi-user.target`.
 ## UI
 
 `keepmeout-lock-ui.service` runs as the unprivileged `keepmeout` user under
-`cage` on `tty1`. `cage` is a single-application kiosk compositor: there is no
+`cage` on `tty1` after `wait-for-drm` confirms the GPU card is registered with
+logind. `cage` is a single-application kiosk compositor: there is no
 window manager, no Alt+Tab and no second application. The GTK window has no
 buttons, ignores close requests and consumes key presses. The UI is only a
 display; the target and the missing login services are the enforcement.

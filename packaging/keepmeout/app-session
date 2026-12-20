@@ -1,0 +1,65 @@
+#!/bin/sh
+# Supervise cage for the YPT-only kiosk.
+#
+# cage can fail to create its wlroots backend during early boot and then stay
+# alive with no window, so systemd's Restart=always never fires. Wait for a
+# ready marker from ypt-kiosk (written once cage has started the sandbox),
+# and exit non-zero if cage dies or never gets that far; systemd then retries.
+set -eu
+
+uid=$(id -u)
+runtime=${XDG_RUNTIME_DIR:-/run/user/$uid}
+ready=${KEEPMEOUT_APP_READY:-$runtime/keepmeout-app-ready}
+timeout=${KEEPMEOUT_KIOSK_READY_TIMEOUT:-30}
+
+mkdir -p "$runtime" 2>/dev/null || true
+rm -f "$ready"
+
+cage_pid=''
+stopping=0
+
+stop_cage() {
+    stopping=1
+    if [ -n "$cage_pid" ]; then
+        kill -TERM "$cage_pid" 2>/dev/null || true
+    fi
+}
+trap stop_cage TERM INT HUP
+
+KEEPMEOUT_READY_MARKER="$ready" \
+    /usr/bin/cage -d -- /usr/lib/keepmeout/ypt-kiosk &
+cage_pid=$!
+
+deadline=$(( $(date +%s) + timeout ))
+while :; do
+    if [ "$stopping" -eq 1 ]; then
+        wait "$cage_pid" 2>/dev/null || true
+        rm -f "$ready"
+        exit 0
+    fi
+    if [ -e "$ready" ]; then
+        break
+    fi
+    if ! kill -0 "$cage_pid" 2>/dev/null; then
+        wait "$cage_pid" 2>/dev/null || true
+        echo "app-session: cage exited before the kiosk started" >&2
+        rm -f "$ready"
+        exit 1
+    fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+        echo "app-session: kiosk did not start within ${timeout}s; restarting" >&2
+        kill -TERM "$cage_pid" 2>/dev/null || true
+        sleep 2
+        kill -KILL "$cage_pid" 2>/dev/null || true
+        wait "$cage_pid" 2>/dev/null || true
+        rm -f "$ready"
+        exit 1
+    fi
+    sleep 0.2
+done
+
+echo "app-session: kiosk ready (cage pid $cage_pid)"
+status=0
+wait "$cage_pid" || status=$?
+rm -f "$ready"
+exit "$status"

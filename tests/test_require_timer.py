@@ -67,6 +67,10 @@ class RequireTimerTests(unittest.TestCase):
         with open(os.path.join(self.state_dir, "study-fallback"), "w") as handle:
             handle.write("lock\n")
 
+    def mark_app_fallback(self):
+        with open(os.path.join(self.state_dir, "app-fallback"), "w") as handle:
+            handle.write("lock\n")
+
     def test_refuses_lock_for_study_that_did_not_fall_back(self):
         self.write("study", time.time() + 600)
         result = self.run_gate("lock")
@@ -89,6 +93,21 @@ class RequireTimerTests(unittest.TestCase):
     def test_fallback_does_not_revive_an_expired_timer(self):
         self.write("study", time.time() - 5)
         self.mark_fallback()
+        self.assertNotEqual(self.run_gate("lock").returncode, 0)
+
+    def test_accepts_lock_after_app_fell_back(self):
+        self.write("app", time.time() + 600)
+        self.mark_app_fallback()
+        self.assertEqual(self.run_gate("lock").returncode, 0)
+
+    def test_app_fallback_does_not_allow_another_kiosk(self):
+        self.write("study", time.time() + 600)
+        self.mark_app_fallback()
+        self.assertNotEqual(self.run_gate("lock").returncode, 0)
+
+    def test_app_fallback_does_not_revive_an_expired_timer(self):
+        self.write("app", time.time() - 5)
+        self.mark_app_fallback()
         self.assertNotEqual(self.run_gate("lock").returncode, 0)
 
 

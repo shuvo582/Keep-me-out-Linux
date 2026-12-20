@@ -10,9 +10,13 @@ desktop client) inside a private, offline sandbox instead of the GTK countdown.
 - `keepmeout/appmode.py` - session validation, kiosk data copy and merge-back.
 - `packaging/systemd/keepmeout-app.target` - the kiosk boot target.
 - `packaging/systemd/keepmeout-app-enforce.service` - first login sweep.
-- `packaging/systemd/keepmeout-app-ui.service` - `cage` + the sandbox.
+- `packaging/systemd/keepmeout-app-ui.service` - `app-session` + `cage`.
+- `packaging/keepmeout/app-session` - supervises cage and waits for the ready
+  marker; restarts if cage never reaches the sandbox.
 - `packaging/keepmeout/app-enforce` - terminate non-kiosk sessions, mask gettys.
 - `packaging/keepmeout/ypt-kiosk` - `bubblewrap` runner for Desky.
+- `packaging/keepmeout/wait-for-drm` - wait for the real DRM card to be
+  registered with logind before starting any kiosk compositor/X server.
 
 ## Key symbols
 
@@ -24,6 +28,7 @@ desktop client) inside a private, offline sandbox instead of the GTK countdown.
 | `appmode.login_problem()` | UI preflight; the daemon validates again. |
 | `appmode.app_backend()` | Validates the root-owned display-backend conffile. |
 | `daemon._enforce_app()` | Starts the app target and re-runs `app-enforce`. |
+| `daemon._maybe_fall_back_app()` | Switches to the lock countdown if YPT never renders. |
 | `daemon._finish_app_mode()` | Stops the kiosk UI, unmasks gettys, merges data. |
 
 ## Arming
@@ -67,6 +72,18 @@ so switching backends needs no rebuild. The root-owned conffile
 
 A malformed, symlinked or non-root-owned config file makes the arm refuse and
 the kiosk exit instead of guessing. An absent file means `wayland`.
+
+## Cold boot and fallback
+
+`keepmeout-app-ui.service` orders after `keepmeoutd`, `plymouth-quit` and
+`systemd-logind`, and runs `wait-for-drm` before `app-session`. This avoids
+the cold-boot race where cage opens `/dev/dri/cardN` before i915/udev/logind
+has registered it (libseat "No such device", wlroots finds 0 GPUs). `ypt-kiosk`
+writes `/run/user/<yptkiosk>/keepmeout-app-ready` once cage starts it; the
+supervisor kills a cage that never gets there and systemd retries. If the
+app kiosk still has no marker after 60 s or its unit failed, the daemon writes
+`app-fallback`, starts `keepmeout-lock.target` (allowed by `require-timer`)
+and skips the app session sweep so the countdown stays visible.
 
 ## Expiry
 

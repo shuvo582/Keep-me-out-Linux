@@ -300,6 +300,94 @@ class ExpiryTests(unittest.TestCase):
         restore.assert_called_once_with(self.path)
 
 
+class AppFallbackTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.mkdtemp(prefix="keepmeout-test-")
+        self.path = state.state_path(self.directory)
+
+    def tearDown(self):
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+    def test_fallback_keeps_the_lock_target_without_session_sweep(self):
+        state.write_state(
+            state.create_state(600, mode=state.MODE_APP), self.path
+        )
+        daemon._set_app_fallback(self.path)
+        with mock.patch.object(daemon, "_enforce_app_sessions") as guard, \
+                mock.patch.object(
+                    daemon, "lock_target_active", return_value=False
+                ), mock.patch.object(daemon, "set_default_target") as set_default, \
+                mock.patch.object(daemon, "start_lock_target") as start_lock, \
+                mock.patch.object(
+                    daemon, "app_target_active", return_value=False
+                ):
+            daemon._enforce_app(state.read_state(self.path), self.path)
+        guard.assert_not_called()
+        set_default.assert_called_once_with(daemon.LOCK_TARGET)
+        start_lock.assert_called_once_with()
+
+    def test_unready_app_falls_back_when_the_unit_failed(self):
+        state.write_state(
+            state.create_state(600, mode=state.MODE_APP), self.path
+        )
+        with mock.patch.object(
+            daemon, "_read_app_started", return_value=(1000.0, "boot")
+        ), mock.patch.object(
+            daemon, "current_boot_id", return_value="boot"
+        ), mock.patch.object(
+            daemon, "_app_ready", return_value=False
+        ), mock.patch.object(
+            daemon, "_app_ui_failed", return_value=True
+        ), mock.patch.object(daemon, "_app_fall_back") as fallback:
+            daemon._maybe_fall_back_app(self.path)
+        fallback.assert_called_once_with(self.path, "service failed")
+
+    def test_new_boot_gets_a_fresh_ready_window(self):
+        state.write_state(
+            state.create_state(600, mode=state.MODE_APP), self.path
+        )
+        with mock.patch.object(
+            daemon, "_read_app_started", return_value=(1000.0, "old-boot")
+        ), mock.patch.object(
+            daemon, "current_boot_id", return_value="new-boot"
+        ), mock.patch.object(
+            daemon, "_write_app_started"
+        ) as write_started, mock.patch.object(
+            daemon, "_app_fall_back"
+        ) as fallback:
+            daemon._maybe_fall_back_app(self.path)
+        write_started.assert_called_once_with(self.path)
+        fallback.assert_not_called()
+
+    def test_finishing_app_mode_clears_ready_sidecars(self):
+        daemon._write_app_owner(1234, self.path)
+        daemon._write_app_started(self.path)
+        daemon._set_app_fallback(self.path)
+        with mock.patch.object(daemon, "_stop_app_ui"), \
+                mock.patch.object(daemon, "_unmask_getty_units"), \
+                mock.patch.object(daemon, "_clear_app_ready") as clear_ready, \
+                mock.patch.object(appmode, "collect_kiosk_home"):
+            daemon._finish_app_mode(self.path)
+        clear_ready.assert_called_once_with()
+        self.assertFalse(daemon._app_fallback_active(self.path))
+        self.assertFalse(os.path.exists(daemon._app_started_path(self.path)))
+        self.assertIsNone(daemon._read_app_owner(self.path))
+
+    def test_starting_the_app_target_records_the_start(self):
+        state.write_state(
+            state.create_state(600, mode=state.MODE_APP), self.path
+        )
+        with mock.patch.object(
+            daemon, "app_target_active", return_value=False
+        ), mock.patch.object(daemon, "_enforce_app_sessions"), \
+                mock.patch.object(
+                    daemon, "get_default_target", return_value="graphical.target"
+                ), mock.patch.object(daemon, "set_default_target"), \
+                mock.patch.object(daemon, "start_app_target"):
+            daemon._enforce_app(state.read_state(self.path), self.path)
+        self.assertIsNotNone(daemon._read_app_started(self.path))
+
+
 def time_now():
     import time
 

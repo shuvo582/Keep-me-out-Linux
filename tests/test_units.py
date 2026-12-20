@@ -35,6 +35,28 @@ class StudyUnitTests(unittest.TestCase):
         after = [line for line in unit.splitlines() if line.startswith("After=")]
         self.assertTrue(any("keepmeoutd.service" in line for line in after))
 
+    def test_waits_for_the_drm_card_before_starting_xorg(self):
+        unit = read_unit("keepmeout-study-ui.service")
+        self.assertIn("/usr/lib/keepmeout/wait-for-drm", unit)
+
+
+class AppUnitTests(unittest.TestCase):
+    def test_waits_for_drm_and_uses_the_supervisor(self):
+        unit = read_unit("keepmeout-app-ui.service")
+        self.assertIn("/usr/lib/keepmeout/wait-for-drm", unit)
+        self.assertIn("ExecStart=/usr/lib/keepmeout/app-session", unit)
+
+    def test_starts_after_daemon_logind_and_plymouth(self):
+        unit = read_unit("keepmeout-app-ui.service")
+        after = [line for line in unit.splitlines() if line.startswith("After=")]
+        self.assertTrue(any("keepmeoutd.service" in line for line in after))
+        self.assertTrue(any("systemd-logind.service" in line for line in after))
+        self.assertTrue(any("plymouth-quit.service" in line for line in after))
+
+    def test_lock_kiosk_also_waits_for_drm(self):
+        unit = read_unit("keepmeout-lock-ui.service")
+        self.assertIn("/usr/lib/keepmeout/wait-for-drm", unit)
+
 
 if __name__ == "__main__":
     unittest.main()

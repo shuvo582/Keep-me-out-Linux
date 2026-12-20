@@ -1,3 +1,13 @@
+keepmeout (0.3.5) unstable; urgency=medium
+
+  * Fix the YPT-only kiosk failing on a cold boot after a power off: keepmeout-app-ui started cage before i915/udev/logind registered /dev/dri/card1, so libseat/wlroots found no GPU and cage hung with no window, leaving tty1 on the kernel console (the visible usb 1-1.6 errors). Every kiosk UI unit now waits for a real DRM card registered with logind via wait-for-drm and orders after keepmeoutd, plymouth-quit and systemd-logind.
+  * Add app-session to supervise cage, wait for a ready marker from ypt-kiosk, and exit non-zero so systemd retries if cage dies or never starts the sandbox.
+  * Add an app-mode fallback to the lock countdown when the app kiosk does not render in 60 s or its unit fails; require-timer now also accepts the lock screen under an armed app timer with app-fallback.
+  * Stop re-issuing runtime getty masks on every daemon poll, which was triggering a systemd daemon-reload every 5 s during app and study mode.
+  * Tests: cover the DRM gate and unit ordering, app-session/ypt-kiosk readiness, enforce mask idempotence, app fallback gating and cleanup.
+
+ -- Shuvo <shuvo582@users.noreply.github.com>  Sun, 20 Dec 2026 11:00:00 +0000
+
 keepmeout (0.3.4) unstable; urgency=medium
 
   * Keep the lock-mode padlock in the study countdown: force the Yaru icon

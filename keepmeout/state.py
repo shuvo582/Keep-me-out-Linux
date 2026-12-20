@@ -44,6 +44,8 @@ STATE_FILENAME = "state.json"
 STATE_DIR_ENV = "KEEPMEOUT_STATE_DIR"
 #: Sidecar marking that the study kiosk fell back to the lock screen.
 STUDY_FALLBACK_FILENAME = "study-fallback"
+#: Sidecar marking that the app kiosk fell back to the lock screen.
+APP_FALLBACK_FILENAME = "app-fallback"
 
 #: Selectable presets, in seconds, matching the feature request.
 DURATION_PRESETS = (
@@ -63,10 +65,19 @@ def state_path(directory: Optional[str] = None) -> str:
     return os.path.join(directory or state_dir(), STATE_FILENAME)
 
 
-def study_fallback_path(state_file: Optional[str] = None) -> str:
-    """Return the fallback marker that sits next to the state file."""
+def _fallback_path(filename: str, state_file: Optional[str] = None) -> str:
     base = os.path.dirname(os.path.abspath(state_file or state_path()))
-    return os.path.join(base, STUDY_FALLBACK_FILENAME)
+    return os.path.join(base, filename)
+
+
+def study_fallback_path(state_file: Optional[str] = None) -> str:
+    """Return the study fallback marker that sits next to the state file."""
+    return _fallback_path(STUDY_FALLBACK_FILENAME, state_file)
+
+
+def app_fallback_path(state_file: Optional[str] = None) -> str:
+    """Return the app fallback marker that sits next to the state file."""
+    return _fallback_path(APP_FALLBACK_FILENAME, state_file)
 
 
 def validate_duration(seconds: Any) -> int:

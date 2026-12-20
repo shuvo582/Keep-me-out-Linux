@@ -2,7 +2,7 @@
 Description=Keep Me Out YPT kiosk
 Documentation=man:keepmeoutd(8)
 Requires=keepmeout-app-enforce.service
-After=keepmeout-app-enforce.service
+After=keepmeout-app-enforce.service keepmeoutd.service plymouth-quit.service systemd-logind.service
 StartLimitIntervalSec=0
 
 [Service]
@@ -19,7 +19,10 @@ Environment=GSETTINGS_BACKEND=memory
 Environment=NO_AT_BRIDGE=1
 SupplementaryGroups=render
 ExecStartPre=+/usr/lib/keepmeout/require-timer app
-ExecStart=/usr/bin/cage -d -- /usr/lib/keepmeout/ypt-kiosk
+# The GPU driver and logind seat may not be ready yet on a cold boot. A cage
+# start before /dev/dri/cardN is registered fails and can hang with no window.
+ExecStartPre=+/usr/lib/keepmeout/wait-for-drm
+ExecStart=/usr/lib/keepmeout/app-session
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=full

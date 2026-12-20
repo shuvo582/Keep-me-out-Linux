@@ -39,6 +39,8 @@ override_dh_auto_install:
 	install -m 0755 packaging/keepmeout/lock-enforce debian/keepmeout/usr/lib/keepmeout/lock-enforce
 	install -m 0755 packaging/keepmeout/app-enforce debian/keepmeout/usr/lib/keepmeout/app-enforce
 	install -m 0755 packaging/keepmeout/ypt-kiosk debian/keepmeout/usr/lib/keepmeout/ypt-kiosk
+	install -m 0755 packaging/keepmeout/app-session debian/keepmeout/usr/lib/keepmeout/app-session
+	install -m 0755 packaging/keepmeout/wait-for-drm debian/keepmeout/usr/lib/keepmeout/wait-for-drm
 	install -m 0755 packaging/keepmeout/study-enforce debian/keepmeout/usr/lib/keepmeout/study-enforce
 	install -m 0755 packaging/keepmeout/study-session debian/keepmeout/usr/lib/keepmeout/study-session
 	install -m 0755 packaging/keepmeout/desky-kiosk debian/keepmeout/usr/lib/keepmeout/desky-kiosk

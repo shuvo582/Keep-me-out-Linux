@@ -130,4 +130,10 @@ case "$backend" in
         ;;
 esac
 
+# Let the app-session supervisor know the compositor started us, so it does
+# not mistake a failed cage start for a healthy kiosk. Only app mode sets it.
+if [ -n "${KEEPMEOUT_READY_MARKER:-}" ]; then
+    printf '%s\n' "$$" > "$KEEPMEOUT_READY_MARKER" 2>/dev/null || true
+fi
+
 exec bwrap "$@" --chdir /home/keepmeout -- /usr/lib/desky/desky

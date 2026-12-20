@@ -54,6 +54,14 @@ DEFAULT_TARGET_FALLBACK = "graphical.target"
 PREVIOUS_TARGET_FILENAME = "previous-target"
 #: File holding the uid whose Desky data was copied into the app kiosk.
 APP_OWNER_FILENAME = "app-owner"
+#: Unit running the single-application kiosk (stopped when the timer ends).
+APP_UI_UNIT = "keepmeout-app-ui.service"
+#: Marker the app session writes once cage started Desky.
+APP_READY_MARKER = "/run/user/%d/keepmeout-app-ready"
+#: Sidecar recording when the app target was started, and on which boot.
+APP_STARTED_FILENAME = "app-started-at"
+#: How long the app kiosk may run without rendering before falling back.
+APP_READY_TIMEOUT_SECONDS = 60
 #: Helper that terminates logins while the app kiosk is active.
 APP_ENFORCE_SCRIPT = "/usr/lib/keepmeout/app-enforce"
 #: Helper that terminates logins while the study kiosk is active.
@@ -299,7 +307,7 @@ def _stop_app_ui() -> None:
     """
     try:
         result = _run(
-            ("systemctl", "stop", "keepmeout-app-ui.service"),
+            ("systemctl", "stop", APP_UI_UNIT),
             timeout=SYSTEMCTL_TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -487,11 +495,108 @@ def _collect_app_data(state_file: str) -> None:
     _clear_app_owner(state_file)
 
 
+def _app_ready_path() -> Optional[str]:
+    """Return the ready marker in the kiosk account's runtime directory."""
+    try:
+        uid = pwd.getpwnam(appmode.KIOSK_USER).pw_uid
+    except KeyError:
+        return None
+    return APP_READY_MARKER % uid
+
+
+def _app_ready() -> bool:
+    """Return whether the app session reported a started compositor."""
+    path = _app_ready_path()
+    return bool(path and os.path.exists(path))
+
+
+def _clear_app_ready() -> None:
+    path = _app_ready_path()
+    if not path:
+        return
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _app_fallback_path(state_file: str) -> str:
+    return state_module.app_fallback_path(state_file)
+
+
+def _app_fallback_active(state_file: str) -> bool:
+    return os.path.exists(_app_fallback_path(state_file))
+
+
+def _set_app_fallback(state_file: str) -> None:
+    try:
+        with open(_app_fallback_path(state_file), "w", encoding="utf-8") as handle:
+            handle.write("lock\n")
+        os.chmod(_app_fallback_path(state_file), 0o644)
+    except OSError as exc:
+        LOG.debug("could not record the app fallback: %s", exc)
+
+
+def _clear_app_fallback(state_file: str) -> None:
+    try:
+        os.unlink(_app_fallback_path(state_file))
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        LOG.debug("could not clear the app fallback: %s", exc)
+
+
+def _app_fall_back(state_file: str, reason: str) -> None:
+    """Replace an unrendered app kiosk with the lock countdown."""
+    LOG.warning("app kiosk %s; falling back to the lock countdown", reason)
+    _set_app_fallback(state_file)
+    _stop_app_ui()
+    try:
+        set_default_target(LOCK_TARGET)
+        start_lock_target()
+    except SystemdError as exc:
+        _power_off_fallback("could not start the fallback lock screen: %s" % exc)
+        return
+    _clear_app_started(state_file)
+
+
+def _maybe_fall_back_app(state_file: str) -> None:
+    """Fall back when the app kiosk is active but never rendered."""
+    started = _read_app_started(state_file)
+    if started is None:
+        _write_app_started(state_file)
+        return
+    started_at, boot_id = started
+    if boot_id != current_boot_id():
+        _write_app_started(state_file)
+        return
+    reason = study_stalled(
+        started_at,
+        boot_id,
+        _app_ready(),
+        _app_ui_failed(),
+        timeout=APP_READY_TIMEOUT_SECONDS,
+    )
+    if reason:
+        _app_fall_back(state_file, reason)
+
+
 def _finish_app_mode(state_file: str) -> None:
     """Stop the app kiosk, restore gettys and merge the session data back."""
     _stop_app_ui()
     _unmask_getty_units()
+    _clear_app_ready()
     _collect_app_data(state_file)
+    _clear_app_started(state_file)
+    _clear_app_fallback(state_file)
+
+
+def _pending_app_state(state_file: str) -> bool:
+    return (
+        _read_app_owner(state_file) is not None
+        or _app_fallback_active(state_file)
+        or os.path.exists(_app_started_path(state_file))
+    )
 
 
 def _stop_study_ui() -> None:
@@ -562,10 +667,18 @@ def _enforce_study_sessions(dry_run: bool = False) -> None:
         LOG.debug("study session enforcement failed: %s", detail)
 
 
-def _study_started_path(state_file: str) -> str:
+def _started_path(state_file: str, filename: str) -> str:
     return os.path.join(
-        os.path.dirname(os.path.abspath(state_file)), STUDY_STARTED_FILENAME
+        os.path.dirname(os.path.abspath(state_file)), filename
     )
+
+
+def _study_started_path(state_file: str) -> str:
+    return _started_path(state_file, STUDY_STARTED_FILENAME)
+
+
+def _app_started_path(state_file: str) -> str:
+    return _started_path(state_file, APP_STARTED_FILENAME)
 
 
 def current_boot_id() -> str:
@@ -577,35 +690,58 @@ def current_boot_id() -> str:
         return ""
 
 
-def _write_study_started(state_file: str, now: Optional[float] = None) -> None:
-    """Record when the study kiosk target was started, and on which boot."""
-    path = _study_started_path(state_file)
+def _write_started_file(path: str, now: Optional[float] = None) -> None:
+    """Record when a kiosk target was started, and on which boot."""
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("%d\n%s\n" % (int(time.time() if now is None else now), current_boot_id()))
         os.chmod(path, 0o644)
     except OSError as exc:
-        LOG.debug("could not record the study kiosk start time: %s", exc)
+        LOG.debug("could not record the kiosk start time: %s", exc)
 
 
-def _read_study_started(state_file: str):
+def _read_started_file(path: str):
     """Return ``(timestamp, boot_id)`` or ``None`` when unreadable."""
     try:
-        with open(_study_started_path(state_file), "r", encoding="utf-8") as handle:
+        with open(path, "r", encoding="utf-8") as handle:
             lines = handle.read().split()
         return float(lines[0]), (lines[1] if len(lines) > 1 else "")
     except (OSError, ValueError, IndexError):
         return None
 
 
-def _clear_study_started(state_file: str) -> None:
+def _clear_started_file(path: str) -> None:
     try:
-        os.unlink(_study_started_path(state_file))
+        os.unlink(path)
     except FileNotFoundError:
         return
     except OSError as exc:
-        LOG.debug("could not clear the study kiosk start time: %s", exc)
+        LOG.debug("could not clear the kiosk start time: %s", exc)
+
+
+def _write_study_started(state_file: str, now: Optional[float] = None) -> None:
+    _write_started_file(_study_started_path(state_file), now)
+
+
+def _read_study_started(state_file: str):
+    return _read_started_file(_study_started_path(state_file))
+
+
+def _clear_study_started(state_file: str) -> None:
+    _clear_started_file(_study_started_path(state_file))
+
+
+def _write_app_started(state_file: str, now: Optional[float] = None) -> None:
+    _write_started_file(_app_started_path(state_file), now)
+
+
+def _read_app_started(state_file: str):
+    return _read_started_file(_app_started_path(state_file))
+
+
+def _clear_app_started(state_file: str) -> None:
+    _clear_started_file(_app_started_path(state_file))
 
 
 def _write_study_deadline(deadline: float) -> None:
@@ -626,16 +762,26 @@ def _study_ready(uid: int) -> bool:
     return os.path.exists(STUDY_READY_MARKER % uid)
 
 
-def _study_ui_failed() -> bool:
-    """Return whether the study UI unit is in the failed state."""
+def _ui_failed(unit: str) -> bool:
+    """Return whether *unit* is in the failed state."""
     try:
         result = _run(
-            ("systemctl", "is-failed", "--quiet", STUDY_UI_UNIT),
+            ("systemctl", "is-failed", "--quiet", unit),
             timeout=SYSTEMCTL_TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.TimeoutExpired):
         return False
     return result.returncode == 0
+
+
+def _study_ui_failed() -> bool:
+    """Return whether the study UI unit is in the failed state."""
+    return _ui_failed(STUDY_UI_UNIT)
+
+
+def _app_ui_failed() -> bool:
+    """Return whether the app UI unit is in the failed state."""
+    return _ui_failed(APP_UI_UNIT)
 
 
 def _study_fallback_path(state_file: str) -> str:
@@ -839,6 +985,9 @@ def arm_timer(
     if selected_mode == state_module.MODE_STUDY:
         _write_study_deadline(state.deadline)
         _clear_study_fallback(target)
+    elif selected_mode == state_module.MODE_APP:
+        _clear_app_fallback(target)
+        _clear_app_started(target)
     LOG.info(
         "timer armed for %d seconds in %s mode (deadline %s)",
         seconds,
@@ -863,6 +1012,9 @@ def arm_timer(
                 _clear_previous_target(target)
                 return 5
             _mask_getty_units()
+        if selected_mode == state_module.MODE_APP:
+            _clear_app_ready()
+            _write_app_started(target)
         try:
             set_default_target(kiosk_target)
             if selected_mode == state_module.MODE_APP:
@@ -1017,8 +1169,20 @@ def _enforce_app(
     remaining = current.remaining_seconds(current_time)
     if remaining <= 0:
         return
+    if _app_fallback_active(path):
+        # The lock screen is now the user interface; app-enforce would end
+        # its keepmeout session, so only keep the fallback target alive.
+        if not lock_target_active() and not dry_run:
+            try:
+                set_default_target(LOCK_TARGET)
+                start_lock_target()
+            except SystemdError as exc:
+                LOG.error("could not keep the fallback lock screen: %s", exc)
+        return
     _enforce_app_sessions(dry_run=dry_run)
     if app_target_active():
+        if not dry_run:
+            _maybe_fall_back_app(path)
         return
     LOG.info(
         "app timer active, %d seconds remaining, starting the YPT kiosk",
@@ -1031,6 +1195,8 @@ def _enforce_app(
             _write_previous_target(_default_target_before_lock(), path)
         except SystemdError as exc:
             LOG.error("could not save the previous target: %s", exc)
+    _clear_app_ready()
+    _write_app_started(path)
     try:
         set_default_target(APP_TARGET)
         start_app_target()
@@ -1146,7 +1312,7 @@ def run_once(path: Optional[str] = None, dry_run: bool = False) -> int:
         )
         if not dry_run and pending_study:
             _finish_study_mode(target)
-        pending_app = _read_app_owner(target) is not None
+        pending_app = _pending_app_state(target)
         pending_kiosk = (
             os.path.exists(_previous_target_path(target))
             or lock_target_active()
@@ -1232,11 +1398,12 @@ def run_forever(
     LOG.info("keepmeoutd started (state=%s)", target)
     if not dry_run and state_module.read_state(target) is None and (
         os.path.exists(_previous_target_path(target))
-        or _read_app_owner(target) is not None
+        or _pending_app_state(target)
         or lock_target_active()
         or app_target_active()
+        or study_target_active()
     ):
-        if _read_app_owner(target) is not None:
+        if _pending_app_state(target):
             _finish_app_mode(target)
         LOG.info("no timer, restoring the normal boot target")
         restore_default_target(target)
@@ -1250,11 +1417,11 @@ def run_forever(
                 last_attempt = None
                 if not dry_run and (
                     os.path.exists(_previous_target_path(target))
-                    or _read_app_owner(target) is not None
+                    or _pending_app_state(target)
                     or lock_target_active()
                     or app_target_active()
                 ):
-                    if _read_app_owner(target) is not None:
+                    if _pending_app_state(target):
                         _finish_app_mode(target)
                     LOG.info("no timer, restoring the normal boot target")
                     restore_default_target(target)

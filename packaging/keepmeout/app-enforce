@@ -47,6 +47,17 @@ systemctl stop iwd.service 2>/dev/null || true
 # logind starts a getty on demand when a VT becomes active, even when
 # getty.target is stopped. A runtime mask covers that path until the timer
 # expires; it disappears on reboot and is applied again by the boot gate.
-systemctl mask --runtime getty@.service autovt@.service serial-getty@.service 2>/dev/null || true
+# Only call systemctl when something is missing: masking on every 5 s poll
+# would trigger a daemon-reload each time.
+missing=''
+for unit in getty@.service autovt@.service serial-getty@.service; do
+    if [ ! -L "/run/systemd/system/$unit" ]; then
+        missing="$missing $unit"
+    fi
+done
+if [ -n "$missing" ]; then
+    # shellcheck disable=SC2086
+    systemctl mask --runtime $missing 2>/dev/null || true
+fi
 
 exit 0

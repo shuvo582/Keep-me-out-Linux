@@ -105,7 +105,10 @@ before arming; otherwise the kiosk can only show the older cache.
 - Every kiosk unit has `ExecStartPre=+/usr/lib/keepmeout/require-timer MODE`;
   a screen cannot start without a matching, unexpired timer. The one
   exception is the lock screen under an armed **study** timer when the
-  `study-fallback` marker exists, so the fallback is visible instead of blank.
+  `study-fallback` marker exists (and under an armed **app** timer when
+  `app-fallback` exists), so the fallback is visible instead of blank.
+- Every kiosk unit also runs `wait-for-drm` before starting its compositor or
+  X server, so a cold boot does not race the GPU driver and logind seat.
 - `study-session` writes `/run/user/<uid>/keepmeout-study-ready` once the YPT
   *or* countdown window is on screen. keepmeoutd falls back to the lock
   countdown if neither exists after 90 s or the unit failed, and records

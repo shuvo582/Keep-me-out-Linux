@@ -1,0 +1,55 @@
+#!/bin/sh
+# Wait until the real GPU's DRM node exists and systemd-logind knows about it.
+#
+# On a cold boot the kiosk target can start before i915 (or another DRM
+# driver) has finished probing. cage then opens /dev/dri/cardN before udev
+# has handed the device to logind, libseat fails with "No such device" or
+# "Resource temporarily unavailable", and wlroots finds no GPU. Wait for the
+# real card and its seat registration so the compositor's first open succeeds.
+set -eu
+
+timeout=${KEEPMEOUT_DRM_TIMEOUT:-60}
+settle_timeout=${KEEPMEOUT_UDEV_SETTLE_TIMEOUT:-20}
+
+if command -v udevadm >/dev/null 2>&1; then
+    udevadm settle --timeout="$settle_timeout" >/dev/null 2>&1 || true
+fi
+
+ready_card() {
+    for card in /sys/class/drm/card[0-9]*; do
+        [ -e "$card" ] || continue
+        name=${card##*/}
+        driver_path=$(readlink -f "$card/device/driver" 2>/dev/null || true)
+        driver=${driver_path##*/}
+        # simpledrm/simple-framebuffer is replaced by the real driver later
+        # in boot; starting cage on it either fails or loses the GPU.
+        case "$driver" in
+            "" | simple*) continue ;;
+        esac
+        [ -c "/dev/dri/$name" ] || continue
+        if command -v loginctl >/dev/null 2>&1; then
+            if ! loginctl seat-status seat0 --no-pager 2>/dev/null \
+                | grep -q "drm:${name}$"; then
+                continue
+            fi
+        fi
+        printf '%s\n' "$name"
+        return 0
+    done
+    return 1
+}
+
+deadline=$(( $(date +%s) + timeout ))
+while :; do
+    if card=$(ready_card); then
+        echo "wait-for-drm: $card is ready on seat0" >&2
+        exit 0
+    fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+        break
+    fi
+    sleep 0.5
+done
+
+echo "wait-for-drm: no real DRM card registered with logind after ${timeout}s" >&2
+exit 1
